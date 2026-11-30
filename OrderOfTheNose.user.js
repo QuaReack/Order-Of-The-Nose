@@ -1,4 +1,3 @@
-
 // ==UserScript==
 // @name         Order Of The Nose
 // @namespace    order-of-the-nose-49903
