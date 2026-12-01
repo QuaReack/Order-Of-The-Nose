@@ -1,9 +1,12 @@
+
 // ==UserScript==
 // @name         Order Of The Nose
 // @namespace    order-of-the-nose-49903
-// @version      1.2.2
-// @description  Private faction chain watcher, ranked war hits and manual HELP for Torn PDA and desktop
+// @version      1.3.0
+// @description  War target reservations, FFScouter estimates and faction coordination
 // @author       QuaReack
+// @updateURL    https://raw.githubusercontent.com/QuaReack/Order-Of-The-Nose/main/OrderOfTheNose.user.js
+// @downloadURL  https://raw.githubusercontent.com/QuaReack/Order-Of-The-Nose/main/OrderOfTheNose.user.js
 // @match        https://*.torn.com/factions.php*
 // @match        https://*.torn.com/loader.php*
 // @match        https://*.torn.com/page.php*
@@ -17,353 +20,229 @@
 // ==/UserScript==
 (() => {
   'use strict';
-  const allowedPage = () => {
-    const url = new URL(location.href);
-    return url.pathname === '/factions.php' ||
-      (['/loader.php', '/page.php'].includes(url.pathname) &&
-       url.searchParams.get('sid') === 'attack');
-  };
-  if (window.top !== window.self || !document.body || !allowedPage()) return;
-  const ID = 'nose-49903-v11';
-  if (document.getElementById(ID)) return;
-  const ENDPOINT = 'https://aafnnnutzytzdpxyaftp.supabase.co/functions/v1/nose-auth';
-  const OPS = ENDPOINT.replace(/nose-auth$/, 'nose-ops');
-  const PUBLIC = 'sb_publishable_LCU6xhEg_-38AWfoemUf-w_4NXZgmjg';
-  const STORE = 'nose-auto-v112';
-  const MOBILE=typeof PDA_storage!=='undefined'&&typeof PDA_httpGet==='function'&&typeof PDA_httpPost==='function';
-  const DESKTOP=!MOBILE&&typeof GM_getValue==='function'&&typeof GM_setValue==='function'&&typeof GM_deleteValue==='function'&&typeof GM_xmlhttpRequest==='function';
-  let apiKey=MOBILE?'###PDA-APIKEY###':'';
-  const storage=MOBILE?PDA_storage:DESKTOP?{
-    get:(k,d)=>GM_getValue(k,d),set:(k,v)=>v===null?GM_deleteValue(k):GM_setValue(k,v)
-  }:null;
-  function desktopRequest(method,url,headers,data){
-    return new Promise((resolve,reject)=>GM_xmlhttpRequest({method,url,headers,data,anonymous:true,timeout:25000,
-      onload:resolve,onerror:()=>reject(new Error('Network error')),ontimeout:()=>reject(new Error('Timeout')),onabort:()=>reject(new Error('Aborted'))}));
+  const allowed = () => location.pathname === '/factions.php' ||
+    (['/loader.php','/page.php'].includes(location.pathname) && new URL(location.href).searchParams.get('sid')==='attack');
+  if(window.top!==window.self || !document.body || !allowed() || document.getElementById('nose-49903-v11')) return;
+  const BASE='https://aafnnnutzytzdpxyaftp.supabase.co';
+  const PUBLIC='sb_publishable_LCU6xhEg_-38AWfoemUf-w_4NXZgmjg';
+  const STORE='nose-auto-v112', DISPLAY='nose-display-v122';
+  const MOBILE=typeof PDA_storage!=='undefined' && typeof PDA_httpGet==='function' && typeof PDA_httpPost==='function';
+  const DESKTOP=!MOBILE && typeof GM_getValue==='function' && typeof GM_setValue==='function' && typeof GM_deleteValue==='function' && typeof GM_xmlhttpRequest==='function';
+  const storage=MOBILE?PDA_storage:DESKTOP?{get:(k,d)=>GM_getValue(k,d),set:(k,v)=>v===null?GM_deleteValue(k):GM_setValue(k,v)}:null;
+  let key=MOBILE?'###PDA-APIKEY###':'', fp=null, record=null, session=null;
+  let snapshot=null, received=0, busy=false, ready=false, pending=null, nextPoll=0, retryAuth=0, ranking=null, rankAt=0, tab=null, problem='';
+  let targetData=null, targetAt=0, targetNext=0, targetBeat=0, targetProblem='', targetRenderKey='';
+  let display={mode:'icon',opacity:70,top:false,sort:'strong'};
+  const POLICY='nose-policy-v130-7';let policyApproval=null;
+  const policyOK=()=>!!fp&&policyApproval?.fingerprint===fp&&policyApproval?.playerId===record?.playerId;
+  const host=document.createElement('div');host.id='nose-49903-v11';document.body.append(host);
+  const sh=host.attachShadow({mode:'closed'});
+  sh.innerHTML=`<style>
+  :host{all:initial;position:fixed;right:8px;bottom:calc(76px + env(safe-area-inset-bottom,0px));z-index:2147482990;font:13px system-ui,sans-serif;color:#e6e8eb}*{box-sizing:border-box}[hidden]{display:none!important}button,input,select{font:inherit;color:inherit}button{min-height:44px;padding:7px;border:1px solid #65552a;background:#252b35;border-radius:8px;cursor:pointer}button:disabled{opacity:.5}button.gold{background:#d4af37;color:#16191e;font-weight:800}button.red{background:#702a33;color:#fff}.muted,small{font-size:11px;color:#aeb6c2;line-height:1.4}.ok{color:#72d99c}.bad{color:#ff9b94}.title{font-weight:800;color:#d4af37}#bar{background:#141820;min-width:44px;min-height:44px;padding:5px;display:flex;gap:5px;align-items:center}#bar.icon{width:44px;justify-content:center;font-size:22px}#bar.alert{background:#6e242d;border-color:#ff7777;opacity:1!important}#bar.watching{border-color:#72d99c}#bar .words{font-size:10px;text-align:left;max-width:180px;overflow-wrap:anywhere}#panel{position:absolute;right:0;bottom:50px;width:min(285px,calc(100vw - 16px));max-height:48vh;max-height:48dvh;overflow:auto;overscroll-behavior:contain;padding:10px;background:#141820;border:1px solid #65552a;border-radius:10px;box-shadow:0 4px 15px #0009;display:grid;gap:8px}#panel.top{top:50px;bottom:auto}.stack{display:grid;gap:6px}.row{display:flex;gap:6px}.row button{flex:1}.item{background:#202630;border-radius:6px;padding:6px;overflow-wrap:anywhere}.alertbox{background:#391d24;border:1px solid #d95f64;padding:7px;border-radius:7px;display:grid;gap:5px}input[type=password],select{width:100%;padding:7px;background:#252b35;border:1px solid #515966;border-radius:6px;min-height:44px}input[type=range]{width:100%;accent-color:#d4af37}label{display:block}summary{cursor:pointer;padding:5px 0}.foot{display:flex;justify-content:space-between;color:#89919d;font-size:9px}#msg{white-space:pre-wrap;overflow-wrap:anywhere}#msg:empty{display:none}#helpList,#rankList,#watchers{max-height:140px;overflow:auto}.count{font-size:18px;font-weight:800;color:#d4af37;display:block}
+  #targetPanel{gap:7px}#targetList{display:grid;gap:6px}#targetList .targetcard{background:#141820;border:1px solid #3c414c;border-radius:7px;padding:7px;display:grid;gap:5px}#targetList .targetcard.mine{border-color:#d4af37}#targetList .targetcard.taken{border-color:#70464a}#targetList .targetname{font-weight:700;overflow-wrap:anywhere;min-width:0}#targetList .estimate{color:#d4af37;font-weight:800;white-space:nowrap}#targetList .targethead{display:flex;justify-content:space-between;gap:5px;align-items:baseline}#targetSearch{width:100%;min-height:38px;border:1px solid #515966;border-radius:6px;padding:6px;background:#252b35}#targetList button{width:100%}#targetSummary{overflow-wrap:anywhere}.row.three{gap:4px}.row.three button{min-width:0;padding:5px 2px;font-size:11px}.row.three small{font-size:10px}
+  #panel{width:min(320px,calc(100vw - 16px));max-height:65vh;max-height:65dvh}#targetPanel{padding:5px;gap:5px;min-width:0}#targetList{gap:4px}#targetList .targetcard{padding:6px;gap:3px}#targetList .targethead{align-items:center}#targetList .targetname{color:#e6e8eb;text-decoration:underline;text-underline-offset:2px;font-size:13px;min-height:28px;display:flex;align-items:center}#targetList .estimate{font-size:13px}#targetList .targetmeta{display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:11px;color:#aeb6c2}#targetList .targetage{margin-left:auto}#targetList .status-okay{color:#72d99c}#targetList .status-travel{color:#78aeff}#targetList .status-hospital{color:#ff8989}#targetList .status-jail{color:#f4b65c}#targetList .status-other{color:#b6bbc5}#targetList .targetactions{display:flex;gap:5px;align-items:center;justify-content:space-between;flex-wrap:wrap}#targetList .targetactions button,#targetList .targetactions a{width:auto;min-height:36px;flex:0 0 auto;font-size:11px;padding:5px 9px}#targetList .targetactions .owner{flex:1;min-width:60px;font-size:11px;overflow-wrap:anywhere}.navbtn{display:inline-flex;align-items:center;justify-content:center;border:1px solid #65552a;border-radius:7px;background:#d4af37;color:#16191e;font-weight:800;text-decoration:none;min-height:44px;padding:6px}.targettools{display:flex;align-items:center;gap:5px}.targettools strong{flex:1}.targettools button{min-width:36px;min-height:36px;padding:3px 7px;font-size:16px}.targettools select{width:auto;max-width:120px;min-height:36px;font-size:11px;padding:3px}#targetSearch{min-height:36px}#policyTable{width:100%;border-collapse:collapse;font-size:10px;color:#c5cbd5}#policyTable th,#policyTable td{border:1px solid #424854;text-align:left;vertical-align:top;padding:4px;overflow-wrap:anywhere}#policyTable th{width:29%;color:#d4af37}#bar{max-width:calc(100vw - 16px)}
+  </style><button id="bar" class="icon" aria-expanded="false" type="button"><span>🛡</span><span class="words" id="barWords" hidden></span></button>
+  <section id="panel" hidden><strong class="title">ORDER OF THE NOSE</strong><div id="msg" role="status" class="bad"></div>
+  <details id="policy" open><summary>API data policy</summary><table id="policyTable"><tbody><tr><th>Data Storage</th><td>Persistent in project database until removed by operator: war history, enemy roster and estimates. Session hashes expire after 30 min; watcher, HELP and claim records are temporary; display settings and session token are local. Expired records may remain until cleanup.</td></tr><tr><th>Data Sharing</th><td>Verified faction 49903 members see coordination and war data; project administrators can access stored data. Server uses Torn and FFScouter; member keys are not sent to FFScouter.</td></tr><tr><th>Purpose of Use</th><td>Faction coordination, ranked-war tracking and manual navigation; no automated gameplay.</td></tr><tr><th>Key Storage &amp; Sharing</th><td>Member key in PDA or private desktop userscript storage (not encrypted vault); sent over HTTPS to Torn and nose-auth for verification/renewal. Backend is designed not to retain raw member keys. Operator war and FFScouter keys are stored as server secrets.</td></tr><tr><th>Key Access Level</th><td>Members: dedicated Public Only. Operator: faction-authorised Limited for war data; registered Custom key for FFScouter (subject to its own data policy).</td></tr></tbody></table><small>Disconnect stops this script and requests session revocation. Contact the project operator for retained data removal. <a href="https://www.torn.com/api.html" style="color:#a8c9ff">Torn API terms</a> · <a href="https://ffscouter.com/" style="color:#a8c9ff">FFScouter</a></small></details><div id="policyGate" class="stack" hidden><strong class="title">Updated data policy</strong><small>Review the policy above before continuing.</small><button id="approvePolicy" class="gold" type="button">Accept data policy</button></div><div id="login" class="stack"><input id="desktopKey" type="password" autocomplete="off" maxlength="16" placeholder="Dedicated Public Only API key" hidden><div class="muted">On PDA, assign a dedicated Public Only key in script settings. The key is checked with Torn before being sent to our Supabase authentication function. Supabase stores your player identity, hashed session, watcher status and timestamps. Verified faction members see watcher names, war hits, manually requested HELP links and target claims. Claims share your player name with faction members and are maintained while this script is active. Desktop remembers your key in private script storage (not an encrypted vault). Sessions last 30 minutes and renew while active.</div><label class="muted"><input type="checkbox" id="consent"> I accept the API data policy and approve authentication, automatic renewal and faction coordination.</label><button id="connect" class="gold" type="button">Connect with Torn</button></div>
+  <div id="dash" class="stack" hidden><div id="identity" class="muted"></div><div id="watchers" class="stack"></div><button class="gold" id="watch" type="button">Start watching</button><div class="muted" id="sync"></div>
+  <div class="row three"><button id="hits" type="button">⚔ HITS<span id="hitCount" class="count">—</span><small>Your hits</small></button><button class="red" id="help" type="button">⚠ HELP</button><button id="targets" type="button">TARGETS<span class="count" id="targetCount">—</span><small>Your claims</small></button></div><div id="helpList" class="stack"></div><div id="hitPanel" class="stack item" hidden><div id="warInfo" class="muted"></div><strong>Faction leaderboard</strong><div id="rankList" class="stack"></div></div><div id="targetPanel" class="stack item" hidden><div class="targettools"><strong class="title">WAR TARGETS</strong><select id="targetSort" aria-label="Sort estimates"><option value="strong">Strongest ↓</option><option value="weak">Weakest ↓</option></select><button id="targetSearchToggle" type="button" hidden aria-label="Toggle search" title="Search">⌕</button><button id="targetReload" type="button" aria-label="Refresh targets" title="Refresh">↻</button></div><div id="targetSummary" class="muted"></div><div id="targetMessage" class="bad" role="status"></div><input type="search" id="targetSearch" placeholder="Search name or ID" aria-label="Search war targets" hidden><button id="releaseAll" class="red" type="button" hidden>Release all</button><div id="targetList"></div><small>FFScouter estimates · Claims expire after 90s without heartbeat.</small></div></div>
+  <details id="settings"><summary>⚙ Settings</summary><div class="stack"><button id="refresh" type="button">Refresh</button><label class="muted">Minimised style<select id="mode"><option value="icon">Small shield icon</option><option value="bar">Original bar</option></select></label><label class="muted">Idle opacity: <span id="opacityLabel"></span><input id="opacity" type="range" min="30" max="100" step="5"></label><button id="dock" type="button">Move to top</button><button id="logout" type="button">Disconnect &amp; disable auto-login</button></div></details><div id="footer" class="foot"><span>V1.3.0</span><span>created by QuaReack</span></div></section>`;
+  const $=s=>sh.querySelector(s);
+  const mono=()=>performance.now();
+  const keyOK=()=>/^[a-zA-Z0-9]{16}$/.test(key);
+  const valid=s=>!!s && /^[a-f0-9]{64}$/.test(s.token||'') && Number.isSafeInteger(s.player?.id)&&s.player.id>0&&Number(s.player.faction)===49903&&typeof s.player.name==='string'&&Number.isFinite(s.expires)&&s.expires>Date.now();
+  const approved=r=>!!fp&&r?.consent===true&&r.fingerprint===fp&&Number.isSafeInteger(r.playerId)&&r.playerId>0;
+  const same=(a,b)=>a?.consent===b?.consent&&a?.fingerprint===b?.fingerprint&&a?.playerId===b?.playerId&&a?.session?.token===b?.session?.token&&a?.desktopKey===b?.desktopKey;
+  async function fingerprint(k){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(k))),b=>b.toString(16).padStart(2,'0')).join('');}
+  async function active(){if(document.hidden||!allowed())return false;if(MOBILE){try{const t=await window.flutter_inappwebview.callHandler('PDA_getTabState');if(typeof t?.isActiveTab==='boolean'&&typeof t?.isWebViewVisible==='boolean')tab=t;}catch{}if(tab)return tab.isActiveTab&&tab.isWebViewVisible;}return document.hasFocus();}
+  function error(message,code=0){return Object.assign(new Error(message),{code});}
+  async function http(method,url,headers,data){let r;if(MOBILE)r=method==='GET'?await PDA_httpGet(url,headers):await PDA_httpPost(url,headers,data);else r=await new Promise((resolve,reject)=>GM_xmlhttpRequest({method,url,headers,data,anonymous:true,timeout:20000,onload:resolve,onerror:()=>reject(error('Network error')),ontimeout:()=>reject(error('Network timeout')),onabort:()=>reject(error('Request aborted'))}));let d;try{d=typeof r.responseText==='string'?JSON.parse(r.responseText):r.responseText;}catch{throw error('Invalid server response');}return {code:Number(r.status),d};}
+  const post=(path,body)=>http('POST',BASE+path,{apikey:PUBLIC,'Content-Type':'application/json',Accept:'application/json'},JSON.stringify(body));
+  function checked(r){if(r.code!==200||r.d?.success!==true)throw error(r.code===429?'Rate limited; retry shortly.':r.code===401?'Session expired or replaced.':r.code===409?'HELP cooldown; retry after 15 seconds.':r.code===403?'Faction or key rejected.':'Request failed: HTTP '+r.code,r.code);return r.d;}
+  async function adopt(r){if(DESKTOP){key=typeof r?.desktopKey==='string'?r.desktopKey:'';fp=keyOK()?await fingerprint(key):null;}const next=approved(r)&&valid(r.session)?r.session:null;if(session?.token!==next?.token){snapshot=null;ranking=null;rankAt=0;nextPoll=0;clearTargets();}record=r;session=next;}
+  async function read(){const r=await storage.get(STORE,null);if(!same(r,record)){policyApproval=await storage.get(POLICY,null);await adopt(r);}}
+  async function save(r,expected){if(!same(await storage.get(STORE,null),expected))throw error('Session changed in another tab.');await storage.set(STORE,r);await adopt(r);}
+  async function auth(explicit=false,renew=false){
+    if(!explicit&&!policyOK())throw error('Accept the updated data policy first.');
+    if(!await active())throw error('Open the active tab.');if(!keyOK())throw error('Configure a dedicated Public Only key.');
+    const expected=record, old=session;retryAuth=Date.now()+60000;
+    const r=await http('GET','https://api.torn.com/v2/key/info',{Authorization:'ApiKey '+key,Accept:'application/json'});
+    if(r.code!==200||r.d?.error)throw error('Torn key verification failed.');
+    if(r.d?.info?.access?.type!=='Public Only')throw error('Only a dedicated Public Only key is accepted.');
+    const id=Number(r.d.info?.user?.id);if(!Number.isSafeInteger(id)||id<=0||(!explicit&&(!approved(expected)||expected.playerId!==id)))throw error('Identity changed; disconnect and approve again.');
+    if(!await active()||!same(await storage.get(STORE,null),expected))throw error('Tab or session changed.');
+    const body={action:renew?'renew':'login',apiKey:key};if(renew)body.session=old.token;
+    const d=checked(await post('/functions/v1/nose-auth',body));const s={token:d.session,player:d.player,expires:Date.parse(d.expiresAt)};
+    if(!valid(s)||s.player.id!==id||(renew&&d.renewed!==true))throw error('Invalid authentication response.');
+    try{await save({fingerprint:fp,consent:true,playerId:id,session:s,...(DESKTOP?{desktopKey:key}:{})},expected);}catch(e){try{await post('/functions/v1/nose-auth',{action:'logout',session:s.token});}catch{}throw e;}
   }
-  const httpGet=(url,headers)=>MOBILE?PDA_httpGet(url,headers):desktopRequest('GET',url,headers);
-  const httpPost=(url,headers,data)=>MOBILE?PDA_httpPost(url,headers,data):desktopRequest('POST',url,headers,data);
-  const host = document.createElement('div'); host.id = ID; document.body.append(host);
-  const sh = host.attachShadow({mode:'closed'});
-  sh.innerHTML = `<style>
-  :host{all:initial;position:fixed;right:8px;bottom:calc(76px + env(safe-area-inset-bottom,0px));z-index:2147482990;color:#e6e8eb;font:13px system-ui,sans-serif;width:min(168px,calc(100vw - 16px))}
-  *{box-sizing:border-box}[hidden]{display:none!important}button,input{font:inherit;color:inherit}button{min-height:44px;background:#252b35;border:1px solid #424854;border-radius:8px;padding:6px 9px;cursor:pointer;touch-action:manipulation}button:disabled{opacity:.5}button:focus-visible,input:focus-visible{outline:2px solid #d4af37}button.gold{background:#d4af37;color:#17191e;font-weight:700;border-color:#d4af37}#bar{width:100%;display:flex;align-items:center;gap:4px;background:#141820;border:1px solid #65552a;text-align:left;box-shadow:0 2px 8px #0008;padding:4px 6px;min-height:44px}.grow{flex:1;min-width:0}.title{font-size:9px;letter-spacing:0;font-weight:800;white-space:nowrap;display:block;color:#d4af37}.status{font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}.ok{color:#72d99c}.bad{color:#ff9b94}.muted{color:#aeb6c2}.panel{width:min(260px,calc(100vw - 16px));margin-left:auto;position:absolute;bottom:48px;right:0;background:#141820;border:1px solid #65552a;border-radius:10px;padding:8px;max-height:42vh;max-height:42dvh;overflow:auto;overscroll-behavior:contain;box-shadow:0 4px 15px #0009}.stack{display:grid;gap:5px}.row{display:flex;gap:6px;align-items:center}.row button{flex:1}.small{font-size:11px;line-height:1.4}.message{overflow-wrap:anywhere}.names{max-height:84px;overflow:auto;display:grid;gap:4px}.person{padding:4px;background:#202630;border-radius:6px;overflow-wrap:anywhere}.footer{display:flex;align-items:center;justify-content:space-between;margin-top:5px}.credit{font-size:8px;color:#fff;opacity:.22}.key{width:100%;min-height:44px;background:#252b35;border:1px solid #515966;border-radius:8px;padding:8px;font-size:16px}.policy{border-collapse:collapse;width:100%;font-size:10px;line-height:1.3}.policy th,.policy td{text-align:left;vertical-align:top;padding:4px 2px;border-bottom:1px solid #343943;overflow-wrap:anywhere}.policy th{width:32%;color:#d4af37;font-weight:600}.check{display:flex;align-items:flex-start;gap:5px;line-height:1.4}.check input{width:18px;height:18px;flex:none}.link{color:#d4af37}#dock{flex:0 0 auto;min-width:44px}.footer{flex-wrap:wrap}.stack>.row:last-child{flex-wrap:wrap}.stack>.row:last-child .credit{margin-left:auto}.above{bottom:auto;top:48px}
-  
-  details{font-size:11px;color:#aeb6c2}summary{cursor:pointer;padding:5px 0} .stop{background:#47262a;color:#ffaaaa;border-color:#704048} .message:empty{display:none} #login p{margin:0} .foot{display:flex;justify-content:space-between;align-items:center}
-  .ops-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}.ops-grid button{display:grid;justify-items:center;gap:3px;min-height:52px;font-weight:800}.ops-hits{border-color:#76632e;color:#d4af37}.ops-help{background:#7c2831;border-color:#b24d58;color:#fff}.ops-value{font-size:18px;font-weight:800;font-variant-numeric:tabular-nums}.ops-label{font-size:9px;color:#aeb6c2;font-weight:500}.ops-card{background:#202630;border-radius:7px;padding:6px;display:grid;gap:5px}.ops-warning{font-size:10px;color:#d4af37}.ops-alert{background:#391d24;border:1px solid #d95f64;border-radius:8px;padding:6px;display:grid;gap:5px}.ops-alert strong{font-size:11px;color:#ffb0ae}.ops-alert button{background:#962f3a;border-color:#bf5962;font-size:11px;font-weight:800;color:white}.ops-alert .ops-cancel{background:#35262d}.ops-compact{margin-top:4px;width:100%;min-height:44px;text-align:center}.ops-compact strong{display:block}.ops-compact span{font-size:10px;overflow-wrap:anywhere}.ops-pulse{animation:nose-pulse 1.8s ease-in-out infinite}@keyframes nose-pulse{50%{box-shadow:0 0 0 2px #d95f6480}}@media(prefers-reduced-motion:reduce){.ops-pulse{animation:none}}#bar.ops-danger{border-color:#e86168;background:#32191e} .panel.ops-raised{bottom:calc(var(--ops-compact-height,64px) + 48px)}.panel.above.ops-raised{bottom:auto;top:calc(var(--ops-compact-height,64px) + 48px)}
-  /* Local appearance preferences only. An active HELP alert always uses the full bar. */
-  :host(.nose-mini){width:44px}
-  :host(.nose-mini) #bar{width:44px;height:44px;padding:0;justify-content:center;font-size:23px;border-radius:10px}
-  :host(.nose-mini) #bar .grow,:host(.nose-mini) #arrow{display:none}
-  :host(.nose-mini) #bar.nose-watching{border-color:#72d99c;box-shadow:0 0 0 1px #72d99c66}
-  :host(.nose-idle) #bar{opacity:var(--nose-idle-opacity,0.7)}
-  :host(.nose-idle) #bar:focus-visible{opacity:1}
-  .display-controls{display:grid;gap:5px;padding:6px;background:#202630;border-radius:7px}
-  .display-controls select{width:100%;min-height:44px;color:#e6e8eb;background:#252b35;border:1px solid #515966;border-radius:7px;font:inherit;padding:5px}
-  .display-controls input[type=range]{width:100%;accent-color:#d4af37;margin:5px 0;min-height:28px}
-  </style><button id="bar" aria-expanded="false" type="button"><span aria-hidden="true">🛡</span><span class="grow"><span class="title">ORDER OF THE NOSE</span><span id="summary" class="status muted">Connect with Torn</span></span><span id="arrow" aria-hidden="true">▾</span></button>
-  <button id="opsCompact" type="button" class="ops-alert ops-compact ops-pulse" hidden><strong>⚠ HELP REQUESTED</strong><span id="opsCompactText"></span><span id="opsCompactAction"></span></button>
-  <section id="panel" class="panel" hidden><div class="stack">
-    <div id="message" class="small message muted" role="status"></div>
-    <form id="login" class="stack">
-      <p class="small" id="keyInstructions"></p><input id="desktopKey" class="key" type="password" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Dedicated Public Only API key" placeholder="Public Only API key" hidden>
-      <details open><summary>API key and privacy information</summary><table class="policy"><tbody>
-      <tr><th>Storage</th><td>Player ID, name, faction, watcher status, timestamps and session hash on our Supabase project until logout, replacement or admin deletion. Access lasts 30 minutes and renews automatically.</td></tr>
-      <tr><th>Sharing</th><td>Active watcher names and times, own-faction hit totals, and explicitly requested HELP links: verified faction members. Database records: project administrators.</td></tr>
-      <tr><th>Purpose</th><td>Identity verification, chain watcher coordination, own-faction ranked war statistics, and manually requested assistance.</td></tr>
-      <tr><th>Key</th><td>Checked directly with Torn before sending over HTTPS to our Supabase function for login and periodic renewal. On mobile the key stays in PDA settings. On desktop, approving login saves the key in private userscript storage for automatic renewal. It is not shared with members. Server operators must protect requests and logs.</td></tr>
-      <tr><th>Access</th><td>Public Only; key/info and faction/49903/members. Consent, key fingerprint and temporary session are stored per script. Desktop also stores the raw key there. This storage is not an encrypted vault.</td></tr>
-      </tbody></table></details>
-      <label class="check small"><input id="consent" type="checkbox" required> I approve the above data use and automatic login and renewal with my dedicated key.</label>
-      <button class="gold" type="submit">Connect with Torn</button>
-    </form>
-    <div id="dash" class="stack" hidden><div id="identity" class="small muted"></div><div id="names" class="names"></div><button id="toggle" class="gold" type="button">Start watching</button><div id="sync" class="small muted"></div></div>
-    <div class="stack" id="opsFeatures" hidden>
-      <div class="ops-grid">
-        <button class="ops-hits" id="opsHits" type="button" aria-expanded="false">⚔ HITS <span class="ops-value" id="opsHitCount">—</span><span class="ops-label" id="opsHitState">Waiting for data</span></button>
-        <button class="ops-help" id="opsHelp" type="button"><span id="opsHelpLabel">⚠ HELP</span><span class="ops-label" style="color:#ffe0e0" id="opsHelpHint">Attack page only</span></button>
-      </div>
-      <div class="ops-card" id="opsHitPanel" hidden><strong id="opsWarTitle">Ranked war</strong><div class="small" id="opsHitInfo"></div><strong>Faction leaderboard</strong><div id="rankState" class="small muted"></div><div id="rankRows" class="stack" style="max-height:160px;overflow:auto"></div></div>
-      <div class="stack" id="opsAlerts" hidden></div>
-      <div class="small muted" id="opsFeedback" role="status"></div>
-      <div class="small muted">HELP shares your current attack link and name with verified members for 60 seconds. Only tap if assistance is needed.</div>
-    </div>
-    <details><summary>⚙ Settings</summary><div class="stack"><button id="refresh" type="button" hidden>Refresh</button><div class="display-controls"><strong>Display</strong><label for="noseMode">Minimised style</label><select id="noseMode"><option value="icon">Small shield icon</option><option value="bar">Original bar</option></select><label for="noseOpacity">Idle opacity: <span id="noseOpacityValue">70%</span></label><input id="noseOpacity" type="range" min="30" max="100" step="5" value="70"><div class="small muted" id="noseOpacityPreview" style="padding:5px;border:1px solid #65552a;border-radius:6px;background:#141820;text-align:center">🛡 Idle preview</div><div class="small muted">While watching, expanded, or receiving HELP, the display stays fully visible.</div><button id="dock" type="button">Move bar</button><div id="noseDisplayStatus" class="small muted" role="status"></div></div><button id="logout" type="button" hidden>Disconnect &amp; disable auto-login</button><details><summary>Help and privacy</summary><div class="small">Watching and HELP notifications require an active visible browser or PDA tab on a supported page. HELP requests are manual and expire after 60 seconds. War statistics are collected server-side. HELP opens only a Torn attack page; it never clicks attack controls. After 90 seconds without a heartbeat your status expires. Renewals recheck your Public Only key and membership. A connection is not proof of attention. Disconnect to revoke saved consent and the session. On mobile the API key remains in PDA settings; on desktop it is stored in Tampermonkey script storage and removed when you disconnect. Use a dedicated Public Only key. Supabase receives the key for authentication and stores player identity, session hash, watcher status and timestamps.</div></details></div></details>
-    <div class="foot"><span class="small muted">V1.2.2</span><span class="credit">created by QuaReack</span></div>
-  </div></section>`;
-  const $ = x => sh.querySelector(x);
-  const bar=$('#bar'), panel=$('#panel');
-  let record=null, fingerprint=null, session=null, watchers=[], synced=0, serverAt=0, own=false;
-  let busy=false, lastBeat=0, lastPoll=0, authRetryAt=0, waitUntil=0, tab=null;
-  let ready=false, pendingToggle=null, drainingToggle=false, pendingHelp=null, drainingHelp=false;
-  let helpRequests=[], warStats=null, opsSynced=0;
-  let ranking=null, rankAt=0, rankAttempt=-Infinity;
-  const DISPLAY_STORE='nose-display-v122';
-  let display={mode:'icon',opacity:70,top:false},displayTouched=false,displayWrites=Promise.resolve();
-  function normalizeDisplay(v){return {mode:v?.mode==='bar'?'bar':'icon',opacity:typeof v?.opacity==='number'&&Number.isFinite(v.opacity)?Math.min(100,Math.max(30,Math.round(v.opacity/5)*5)):70,top:v?.top===true};}
-  function applyDisplay(hasAlert=bar.classList.contains('ops-danger')){
-    const collapsed=panel.hidden;
-    host.classList.toggle('nose-mini',collapsed&&display.mode==='icon'&&!hasAlert);
-    host.classList.toggle('nose-idle',collapsed&&!hasAlert&&!own&&!pendingToggle);
-    bar.classList.toggle('nose-watching',own);
-    host.style.setProperty('--nose-idle-opacity',String(display.opacity/100));
-    $('#noseOpacityPreview').style.opacity=String(display.opacity/100);
-    host.style.top=display.top?'calc(56px + env(safe-area-inset-top,0px))':'';
-    host.style.bottom=display.top?'auto':'';
-    panel.classList.toggle('above',display.top);
-    bar.setAttribute('aria-label','Order Of The Nose. '+(hasAlert?'HELP requested. ':($('#summary').textContent||'')+'. ')+(collapsed?'Open panel':'Close panel'));
+  async function rpc(action='list',target=null){if(!valid(session))throw error('Session expired.',401);const d=checked(await post('/rest/v1/rpc/nose_sync_v130',{p_session:session.token,p_action:action,p_target:target}));if(d.transport!=='database_rpc'||!Array.isArray(d.watchers)||!Array.isArray(d.help)||typeof d.war?.phase!=='string'||!Number.isFinite(Date.parse(d.server_time)))throw error('Invalid database response.');snapshot=d;received=mono();nextPoll=received+5000;}
+  const age=()=>mono()-received;
+  const serverNow=()=>Date.parse(snapshot?.server_time)+Math.max(0,age());
+  const fresh=()=>valid(session)&&snapshot&&age()<15000;
+  const watchers=()=>fresh()?snapshot.watchers.filter(w=>typeof w.name==='string'&&Number.isFinite(Date.parse(w.last_seen_at))&&serverNow()-Date.parse(w.last_seen_at)<90000):[];
+  const myWatcher=()=>watchers().find(w=>Number(w.id)===session?.player.id);
+  const alerts=()=>fresh()?snapshot.help.filter(h=>typeof h.name==='string'&&Number.isSafeInteger(Number(h.target))&&Number(h.target)>0&&Number(h.target)<=2147483647&&Date.parse(h.expires_at)>serverNow()):[];
+  const myHelp=()=>alerts().find(h=>Number(h.id)===session?.player.id);
+  function target(){if(location.pathname==='/factions.php')return null;const t=new URL(location.href).searchParams.get('user2ID');const n=Number(t);return /^[1-9][0-9]{0,9}$/.test(t||'')&&Number.isSafeInteger(n)&&n<=2147483647&&n!==session?.player.id?n:null;}
+  function item(t,cls='item'){const e=document.createElement('div');e.className=cls;e.textContent=t;return e;}
+  function openAttack(h){if(!alerts().some(x=>Number(x.id)===Number(h.id)&&Number(x.target)===Number(h.target))||Number(h.id)===session?.player.id)return;location.assign('https://www.torn.com/loader.php?sid=attack&user2ID='+encodeURIComponent(String(h.target)));}
+  function clearTargets(){targetData=null;targetAt=0;targetNext=0;targetBeat=0;targetRenderKey='';targetProblem='';}
+  const targetOpen=()=>!$('#panel').hidden&&!$('#targetPanel').hidden;
+  const targetAge=()=>mono()-targetAt;
+  const targetFresh=()=>!!(valid(session)&&targetData&&targetAge()<(targetData.phase==='upcoming'?45000:18000)&&fresh()&&String(snapshot.war?.id)===String(targetData.war_id)&&snapshot.war?.phase===targetData.phase&&!snapshot.war?.error);
+  const targetNow=()=>Date.parse(targetData?.server_time)+Math.max(0,targetAge());
+  const targetOwner=t=>t?.claimed_by_id!=null&&Date.parse(t.claim_expires_at)>targetNow()?Number(t.claimed_by_id):null;
+  const ownTargets=()=>targetFresh()?targetData.targets.filter(t=>targetOwner(t)===session.player.id):[];
+  const claimAllowed=()=>!!(targetFresh()&&targetData.claiming_enabled===true&&targetData.roster_ready===true&&targetData.phase==='live');
+  const targetPollDelay=()=>targetData?.phase==='upcoming'?15000:targetOpen()?5000:10000;
+  function targetError(r){const code=r.d?.code;const messages={already_claimed:'Already claimed by another member.',maximum_three_targets:'Maximum three targets reached.',war_not_confirmed_live:'War is not confirmed live.',war_changed:'War changed. Refresh targets.',roster_unavailable:'Enemy roster is unavailable or stale.',invalid_target:'Target is no longer eligible.',claim_conflict:'Claim conflict. Refresh and try again.',rate_limited:'Too soon. Try again shortly.',unauthorized:'Session expired or replaced.'};return error(messages[code]||'Target request failed: HTTP '+r.code,r.code);}
+  function formatEstimate(value){if(typeof value!=='string'||!/^\d{1,40}$/.test(value)||!/[1-9]/.test(value))return 'Unknown';const n=Number(value);for(const [unit,scale] of [['T',1e12],['B',1e9],['M',1e6],['K',1e3]])if(n>=scale)return '~'+(n/scale).toLocaleString('en-GB',{maximumFractionDigits:1})+unit;return '~'+value;}
+  function estimateAge(t){if(t.bs_estimate==null)return 'No estimate available';const stamp=Date.parse(t.estimate_updated_at);if(!Number.isFinite(stamp))return 'Estimate age unknown';const days=Math.max(0,Math.floor((targetNow()-stamp)/86400000));return days===0?'Estimate less than 1 day old':'Estimate '+days+'d old';}
+  function statusLabel(t){const state=typeof t.status_state==='string'?t.status_state:'Unknown';return state;}
+  const statusClass=t=>({okay:'status-okay',hospital:'status-hospital',abroad:'status-travel',traveling:'status-travel',travelling:'status-travel',jail:'status-jail'})[statusLabel(t).toLowerCase()]||'status-other';
+  function hospitalCountdown(t){const end=Number(t.status_until);if(statusLabel(t).toLowerCase()!=='hospital'||!Number.isFinite(end)||end<=0)return '';const seconds=Math.max(0,Math.ceil((end*1000-targetNow())/1000));if(!seconds)return ' · awaiting refresh';const h=Math.floor(seconds/3600),m=Math.floor(seconds%3600/60),sec=seconds%60;return ' · '+(h?h+'h ':'')+String(m).padStart(2,'0')+'m '+String(sec).padStart(2,'0')+'s';}
+  function navLink(label,href,cls){const a=document.createElement('a');a.textContent=label;a.href=href;a.className=cls;return a;}
+  function attackAllowed(t){return !!(claimAllowed()&&targetOwner(t)===session.player.id&&statusLabel(t).toLowerCase()==='okay'&&Number.isSafeInteger(Number(t.id))&&Number(t.id)>0&&Number(t.id)<=2147483647&&!pending);}
+  async function refreshTargets(force=false){
+    if(!valid(session)||(!force&&mono()<targetNext))return;
+    targetNext=mono()+5000;
+    const r=await post('/rest/v1/rpc/nose_targets_panel_v130',{p_session:session.token});
+    if(r.code!==200||r.d?.success!==true){targetNext=mono()+5000;throw targetError(r);}
+    const d=r.d;
+    if(d.transport!=='database_rpc'||!Array.isArray(d.targets)||d.targets.length>1000||typeof d.phase!=='string'||!Number.isFinite(Date.parse(d.server_time))||d.targets.some(t=>!Number.isSafeInteger(Number(t?.id))||Number(t.id)<=0||Number(t.id)>2147483647||typeof t.name!=='string'))throw error('Invalid target data.');
+    const previousWar=targetData?.war_id;
+    targetData=d;targetAt=mono();targetNext=targetAt+targetPollDelay();targetProblem='';
+    if(String(previousWar)!==String(d.war_id))targetBeat=0;
+    if(!ownTargets().length)targetBeat=0;
   }
-  function syncDisplayControls(){
-    $('#noseMode').value=display.mode;$('#noseOpacity').value=String(display.opacity);
-    $('#noseOpacityValue').textContent=display.opacity+'%';
-    $('#dock').textContent=display.top?'Move to bottom':'Move to top';applyDisplay();
+  async function targetAction(action,war,t=null){
+    if(!valid(session))throw error('Session expired.',401);
+    const r=await post('/rest/v1/rpc/nose_targets_v130',{p_session:session.token,p_action:action,p_war_id:war,p_target:t});
+    if(r.code!==200||r.d?.success!==true)throw targetError(r);
+    if(r.d.transport!=='database_rpc')throw error('Invalid target response.');
+    return r.d;
   }
-  async function loadDisplay(){
-    if(!storage)return;
-    try{const stored=await storage.get(DISPLAY_STORE,null);if(!displayTouched){display=normalizeDisplay(stored);syncDisplayControls();}}
-    catch{$('#noseDisplayStatus').textContent='Display settings could not be loaded.';}
+  async function maintainTargets(){
+    if(!valid(session)||!fresh())return;
+    const phase=snapshot.war.phase;
+    if(targetData&&(String(targetData.war_id)!==String(snapshot.war.id)||targetData.phase!==phase)){clearTargets();}
+    try{
+      // While a ranked war is live, discover claims after navigation even with the panel closed.
+      if((targetOpen()||phase==='live')&&mono()>=targetNext)await refreshTargets();
+      if(phase==='live'&&ownTargets().length&&mono()>=targetBeat&&await active()){
+        targetBeat=mono()+30000;
+        const d=await targetAction('heartbeat',targetData.war_id);
+        if(!Array.isArray(d.targets)||!Number.isFinite(Date.parse(d.server_time)))throw error('Invalid heartbeat response.');
+        // Keep the server-confirmed ownership and expiration; retain matching stats from panel snapshot.
+        const map=new Map(targetData.targets.map(t=>[String(t.id),t]));
+        targetData={...targetData,...d,claiming_enabled:targetData.claiming_enabled===true&&d.roster_ready===true,targets:d.targets.map(t=>({...map.get(String(t.id)),...t}))};targetAt=mono();
+        if(!ownTargets().length)targetBeat=0;
+      }
+      targetProblem='';
+    }catch(e){if(e.code===401)throw e;targetProblem=e.code!==undefined?e.message:'Target connection failed.';targetNext=Math.max(targetNext,mono()+5000);targetBeat=mono()+10000;}
   }
-  function saveDisplay(){
-    displayTouched=true;const snapshot={...display};
-    if(!storage){$('#noseDisplayStatus').textContent='Display settings cannot be saved on this device.';return;}
-    displayWrites=displayWrites.catch(()=>{}).then(async()=>{try{await storage.set(DISPLAY_STORE,snapshot);$('#noseDisplayStatus').textContent='Saved on this device.';}catch{$('#noseDisplayStatus').textContent='Could not save display settings.';}});
+  function renderTargets(){
+    const f=targetFresh(), own=ownTargets(), can=claimAllowed(), d=targetData, open=targetOpen();
+    $('#targets').disabled=!valid(session);$('#targetCount').textContent=f?own.length+'/3':'—';
+    if(!open)return;
+    $('#targetSummary').textContent=!f?'Waiting for confirmed target data…':d.phase==='upcoming'?'Upcoming war · '+d.targets.length+' opponents · Claiming unlocks when war is live':d.phase==='live'?(can?'Live war · '+d.targets.length+' opponents · '+own.length+'/3 claimed':'Live war · roster unavailable or stale'):'No confirmed active war.';
+    $('#targetMessage').textContent=targetProblem;
+    $('#targetReload').disabled=busy||!!pending;
+    $('#releaseAll').hidden=!own.length;$('#releaseAll').disabled=!!pending;
+    const searchAvailable=!!(f&&d.targets.length>=30);$('#targetSearchToggle').hidden=!searchAvailable;if(!searchAvailable){$('#targetSearch').hidden=true;$('#targetSearch').value='';}
+    const q=$('#targetSearch').hidden?'':$('#targetSearch').value.trim().toLowerCase();
+    const rows=f?d.targets.filter(t=>!q||t.name.toLowerCase().includes(q)||String(t.id).includes(q)):[];
+    const estimateValue=t=>typeof t.bs_estimate==='string'&&/^\d{1,40}$/.test(t.bs_estimate)&&/[1-9]/.test(t.bs_estimate)?BigInt(t.bs_estimate):null;
+    rows.sort((a,b)=>{const ownA=targetOwner(a)===session.player.id,ownB=targetOwner(b)===session.player.id;if(ownA!==ownB)return ownA?-1:1;const x=estimateValue(a),y=estimateValue(b);return x===null&&y!==null?1:y===null&&x!==null?-1:x!==null&&y!==null&&x!==y?((x>y?-1:1)*(display.sort==='weak'?-1:1)):a.name.localeCompare(b.name);});
+    // Avoid destroying controls while polling or typing. Rebuild only on meaningful state changes.
+    const stamp=JSON.stringify([f,can,q,display.sort,own.length,session?.player.id,pending?.action,pending?.target,rows.map(t=>[t.id,t.name,t.level,t.bs_estimate,estimateAge(t),statusLabel(t),t.status_until,targetOwner(t),t.claimed_by_name])]);
+    if(stamp===targetRenderKey){for(const t of rows){const e=$('#hospital-'+t.id);if(e)e.textContent=statusLabel(t)+hospitalCountdown(t);}return;}targetRenderKey=stamp;
+    const list=$('#targetList');list.replaceChildren();
+    if(!rows.length){list.append(item(f?(q?'No matching opponents.':'No opponents available.'):'Target data not yet confirmed.','muted'));return;}
+    for(const t of rows){
+      const owner=targetOwner(t), mine=owner===session.player.id, taken=owner!==null&&!mine;
+      const card=item('','targetcard'+(mine?' mine':taken?' taken':'')),head=item('','targethead');
+      const profile=navLink(t.name,'https://www.torn.com/profiles.php?XID='+encodeURIComponent(String(t.id)),'targetname');head.append(profile,item(formatEstimate(t.bs_estimate),'estimate'));card.append(head);
+      const meta=item('','targetmeta'), status=item(statusLabel(t)+hospitalCountdown(t),statusClass(t));status.id='hospital-'+t.id;meta.append(item('Lvl '+(t.level??'—'),'muted'),status,item(estimateAge(t).replace('Estimate ','').replace('less than 1 day','<1d'),'muted targetage'));card.append(meta);
+      // No disabled full-width claim button in preview mode.
+      if(d.phase==='live'){
+        const actions=item('','targetactions');actions.append(item(mine?'Claimed by you':taken?'Reserved by '+(t.claimed_by_name||'faction member'):can?'Available':'Claim unavailable','owner '+(mine?'ok':taken?'bad':'muted')));
+        if(mine){
+          if(attackAllowed(t)){const a=navLink('⚔ ATTACK','https://www.torn.com/loader.php?sid=attack&user2ID='+encodeURIComponent(String(t.id)),'navbtn');a.addEventListener('click',e=>{const current=targetData?.targets.find(x=>Number(x.id)===Number(t.id));if(!current||!attackAllowed(current)||document.hidden||!allowed())e.preventDefault();});actions.append(a);}
+          else{const b=document.createElement('button');b.type='button';b.textContent='Attack';b.disabled=true;actions.append(b);}
+        }
+        if(mine||(!taken&&can&&own.length<3)){const b=document.createElement('button');b.type='button';b.className=mine?'red':'gold';b.textContent=pending?.target===Number(t.id)&&pending.action.startsWith('target_')?'Updating…':mine?'Release':'Claim';b.disabled=!!pending;b.addEventListener('click',()=>queueTarget(mine?'release':'claim',Number(t.id)));actions.append(b);}
+        card.append(actions);
+      }list.append(card);
+    }
   }
-  const POLL_MS=5000;
-  const elapsed=()=>performance.now();
-  const keyOK=()=>/^[a-zA-Z0-9]{16}$/.test(apiKey);
-  async function keyFingerprint(k){const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(k));return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');}
-  async function loadDesktopKey(r){if(DESKTOP){apiKey=typeof r?.desktopKey==='string'?r.desktopKey:'';fingerprint=keyOK()?await keyFingerprint(apiKey):null;}}
-  const valid=s=>!!s&&/^[a-f0-9]{64}$/.test(s.token||'')&&Number.isSafeInteger(s.player?.id)&&s.player.id>0&&Number(s.player.faction)===49903&&typeof s.player.name==='string'&&Number.isFinite(s.expires)&&s.expires>Date.now();
-  const approved=r=>!!fingerprint&&r?.fingerprint===fingerprint&&r?.consent===true&&Number.isSafeInteger(r.playerId)&&r.playerId>0;
-  const matches=(a,b)=>a?.fingerprint===b?.fingerprint&&a?.playerId===b?.playerId&&a?.consent===b?.consent&&a?.session?.token===b?.session?.token&&a?.desktopKey===b?.desktopKey;
-  function fail(message,status=0){const e=new Error(message);e.status=status;return e;}
-  function msg(t='',bad=false){$('#message').textContent=t;$('#message').className='small message '+(bad?'bad':'muted');}
-  function setExpanded(v){panel.hidden=!v;bar.setAttribute('aria-expanded',String(v));$('#arrow').textContent=v?'▴':'▾';opsRender();}
-  function visible(){return allowedPage()&&!document.hidden&&(MOBILE&&tab?tab.isActiveTab===true&&tab.isWebViewVisible===true:document.hasFocus());}
-  async function tabState(){if(!MOBILE)return;try{const t=await window.flutter_inappwebview.callHandler('PDA_getTabState');if(typeof t?.isActiveTab==='boolean'&&typeof t?.isWebViewVisible==='boolean')tab=t;}catch{}}
-  window.addEventListener('tornpda:tabState',e=>{const t=e.detail;if(typeof t?.isActiveTab==='boolean'&&typeof t?.isWebViewVisible==='boolean')tab=t;else void tabState();});
-  function adopt(r){const next=approved(r)?r.session:null;if(session?.token!==next?.token){watchers=[];synced=0;own=false;lastBeat=0;helpRequests=[];warStats=null;opsSynced=0;ranking=null;rankAt=0;rankAttempt=-Infinity;}record=r;session=next||null;}
-  async function readRecord(){return await storage.get(STORE,null);}
-  async function refreshRecord(){const r=await readRecord();if(!matches(record,r)){await loadDesktopKey(r);adopt(r);}}
-  async function storeRecord(next,expected){const current=await readRecord();if(!matches(current,expected)){await loadDesktopKey(current);adopt(current);throw fail('Session changed in another tab.');}await storage.set(STORE,next);await loadDesktopKey(next);adopt(next);}
-  async function revoke(expected){await storeRecord(null,expected);$('#consent').checked=false;render();}
-  async function verifyPublicKey(){
-    if(!keyOK())throw fail('Configure a dedicated 16-character Public Only key.',403);
-    let r,d;try{r=await httpGet('https://api.torn.com/v2/key/info',{Authorization:'ApiKey '+apiKey,Accept:'application/json'});d=typeof r.responseText==='string'?JSON.parse(r.responseText):r.responseText;}catch{throw fail('Could not reach Torn to verify the key.');}
-    if(d?.error){const code=Number(d.error.code);if([1,2,10,13,16,18].includes(code))throw fail('Torn rejected the configured key. Check your API key settings.',403);throw fail('Torn key verification temporarily unavailable.');}
-    if(Number(r.status)!==200)throw fail('Torn key verification unavailable.');
-    if(d?.info?.access?.type!=='Public Only')throw fail('Only a dedicated Public Only key is accepted. Your key was not sent to Supabase.',403);
-    const id=Number(d.info?.user?.id);if(!Number.isSafeInteger(id)||id<=0)throw fail('Could not verify Torn identity.');return id;
+  function queueTarget(action,t=null){
+    if(!policyOK()||!targetFresh()||pending)return;
+    if(action==='claim'&&(!claimAllowed()||ownTargets().length>=3||!targetData.targets.some(x=>Number(x.id)===t&&targetOwner(x)===null)))return;
+    if(action==='release'&&!ownTargets().some(x=>Number(x.id)===t))return;
+    if(action==='release_all'&&!ownTargets().length)return;
+    pending={action:'target_'+action,target:t,war:targetData.war_id,id:session.player.id};render();void drain();
   }
-  async function post(body,endpoint=ENDPOINT){
-    let r,d;try{r=await httpPost(endpoint,{apikey:PUBLIC,'Content-Type':'application/json',Accept:'application/json'},JSON.stringify(body));d=typeof r.responseText==='string'?JSON.parse(r.responseText):r.responseText;}catch{throw fail('Connection failed.');}
-    const code=Number(r.status);if(code===429){waitUntil=Date.now()+60000;throw fail('Rate limit reached. Retrying later.',429);}
-    if(code===409)throw fail('HELP cooldown. Wait 15 seconds before requesting again.',409);
-    if(code===400)throw fail('Invalid HELP target or request.',400);
-    if(code===401)throw fail('Session expired or replaced.',401);
-    if(code===403)throw fail('Key or faction membership rejected.',403);
-    if(code!==200||d?.success!==true)throw fail('Server temporarily unavailable ('+(code||'network')+').',code);
-    return d;
+  async function executeTarget(cmd){
+    const action=cmd.action.slice(7);
+    if(action==='claim'&&(!claimAllowed()||String(cmd.war)!==String(targetData.war_id)))throw error('Target data changed. Refresh and try again.');
+    const d=await targetAction(action,cmd.war,cmd.target);
+    if(action==='claim'&&(!Array.isArray(d.targets)||!d.targets.some(t=>Number(t.id)===cmd.target&&Number(t.claimed_by_id)===cmd.id)))throw error('Server did not confirm the claim.');
+    if(action!=='claim'&&d.released!==true)throw error('Server did not confirm a release. Refresh targets.');
+    // Do not guess ownership after mutations. Refresh after the list rate limit permits it.
+    targetData=null;targetAt=0;targetRenderKey='';targetProblem='Server confirmed '+(action==='claim'?'claim.':'release.')+' Refreshing targets…';
+    targetNext=mono()+3100;targetBeat=0;nextPoll=Math.min(nextPoll,mono()+3100);
+  }
+  function updatePolicyPlacement(connected){
+    const policy=$('#policy');
+    const position=connected?'footer':'policyGate';
+    const anchor=$('#'+position);
+    // Keep the full policy before key entry; collapse it below Settings after consent.
+    if(policy.nextElementSibling!==anchor)anchor.before(policy);
+    if(!connected){policy.open=true;}
+    else if(policy.dataset.placement!=='footer'){policy.open=false;}
+    policy.dataset.placement=position;
   }
   function render(){
-    const connected=valid(session),fresh=connected&&synced>0&&elapsed()-synced<45000,age=Math.max(0,elapsed()-synced);
-    const active=fresh?watchers.filter(w=>serverAt+age-Date.parse(w.last_seen_at)<90000):[];
-    const summary=$('#summary');summary.className='status '+(!connected?'muted':fresh&&active.length?'ok':'bad');
-    summary.textContent=!connected?(approved(record)?'Connecting…':'Connect with Torn'):!fresh?'Status unconfirmed':active.length?active.length+' watching · '+active.map(w=>w.name).join(', '):'No confirmed watchers';
-    $('#login').hidden=connected||approved(record);$('#dash').hidden=!connected;$('#refresh').hidden=!connected;$('#logout').hidden=!approved(record)&&!connected;
-    opsRender();
-    if(!connected)return;
-    if(pendingToggle){summary.textContent=pendingToggle.action==='start'?'Starting…':'Stopping…';summary.className='status muted';applyDisplay();}
-    $('#identity').textContent='Signed in as '+session.player.name;
-    const toggle=$('#toggle');
-    toggle.textContent=pendingToggle?(pendingToggle.action==='start'?'Starting…':'Stopping…'):(own?'Stop watching':'Start watching');
-    toggle.className=(pendingToggle?pendingToggle.action==='stop':own)?'stop':'gold';
-    toggle.disabled=!!pendingToggle||!fresh||Date.now()<waitUntil;
-    $('#sync').textContent=fresh?'Updated '+Math.floor(age/1000)+'s ago':'Status unconfirmed';
-    const list=$('#names');list.replaceChildren();
-    if(!active.length){const n=document.createElement('div');n.className='small muted';n.textContent=fresh?'No active watchers.':'Waiting for confirmation.';list.append(n);}
-    for(const w of active){const n=document.createElement('div');n.className='person';n.textContent=w.name+(w.id===session.player.id?' (you)':'');list.append(n);}
+    const signed=valid(session), f=fresh(), w=watchers(), own=myWatcher(), all=alerts(), mine=myHelp(), incoming=all.find(h=>Number(h.id)!==session?.player.id), alert=incoming||mine;
+    $('#policyGate').hidden=!approved(record)||policyOK();$('#login').hidden=signed||!$('#policyGate').hidden;$('#dash').hidden=!signed||!policyOK();updatePolicyPlacement(signed && policyOK());$('#connect').disabled=!ready||busy;$('#refresh').disabled=!signed||busy;$('#logout').disabled=!ready||busy;$('#desktopKey').hidden=!DESKTOP;
+    $('#msg').textContent=problem;$('#identity').textContent=signed?'Signed in as '+session.player.name:'';
+    $('#watch').textContent=pending?.action==='start'?'Starting…':pending?.action==='stop'?'Stopping…':own?'Stop watching':'Start watching';$('#watch').className=own?'red':'gold';$('#watch').disabled=!f||!!pending;
+    $('#sync').textContent=f?'Updated '+Math.floor(age()/1000)+'s ago':'Status unconfirmed';
+    $('#watchers').replaceChildren(...(w.length?w.map(x=>item(x.name+(Number(x.id)===session?.player.id?' (you)':''))):[item(f?'No active watchers.':'Waiting for server.')]));
+    const ww=snapshot?.war, warAge=serverNow()-Date.parse(ww?.checked_at), warOK=f&&ww&&!ww.error&&Number.isFinite(warAge)&&warAge<(ww.phase==='live'||ww.phase==='syncing'?90000:360000);
+    $('#hitCount').textContent=warOK&&['live','finished','upcoming'].includes(ww.phase)&&Number.isSafeInteger(Number(ww.mine))?String(ww.mine):'—';
+    $('#warInfo').textContent=!warOK?'War data unavailable or stale.':ww.phase==='upcoming'?'Starts '+new Date(ww.start*1000).toLocaleString():ww.phase==='syncing'?'Catching up with war history.':ww.phase==='none'?'No ranked war.':'Faction hits: '+ww.hits+' · Your hits: '+ww.mine+' · Score: '+ww.score+(ww.phase==='finished'?' · Final report':' · Live estimate');
+    const rankOK=warOK&&ranking&&String(ranking.war_id)===String(ww.id)&&ranking.phase===ww.phase&&!ranking.error&&mono()-rankAt<60000;
+    $('#rankList').replaceChildren(...(rankOK?ranking.leaderboard.map(x=>item(x.rank+'. '+x.name+' — '+x.hits)):[item('Waiting for leaderboard.','muted')]));
+    $('#help').textContent=pending?.action==='help_request'?'Sending…':pending?.action==='help_cancel'?'Cancelling…':mine?'Cancel HELP':'⚠ HELP';$('#help').disabled=!f||!!pending||(!mine&&!target());
+    const list=$('#helpList');list.replaceChildren();for(const h of all){const e=item((Number(h.id)===session?.player.id?'Your HELP request':h.name+' needs help')+' · '+Math.max(0,Math.ceil((Date.parse(h.expires_at)-serverNow())/1000))+'s','alertbox');const b=document.createElement('button');b.type='button';b.textContent=Number(h.id)===session?.player.id?'Cancel request':'⚔ JOIN ATTACK';b.disabled=Number(h.id)===session?.player.id&&!!pending;b.addEventListener('click',()=>Number(h.id)===session?.player.id?queue('help_cancel'):openAttack(h));e.append(b);list.append(e);}
+    const bar=$('#bar'), panel=$('#panel'), icon=display.mode==='icon'&&!alert&&panel.hidden;bar.className=(icon?'icon ':'')+(alert?'alert':own?'watching':'');bar.style.opacity=panel.hidden&&!own&&!alert?String(display.opacity/100):'1';$('#barWords').hidden=icon;$('#barWords').textContent=alert?(incoming?incoming.name+' needs HELP':'Your HELP request'):signed?(f?(w.length?w.length+' watching':'No confirmed watchers'):'Status unconfirmed'):'Connect with Torn';bar.setAttribute('aria-label','Order Of The Nose. '+$('#barWords').textContent);
+    host.style.top=display.top?'calc(56px + env(safe-area-inset-top,0px))':'';host.style.bottom=display.top?'auto':'';panel.classList.toggle('top',display.top);renderTargets();
   }
-  function accept(d){
-    const at=Date.parse(d.server_time);if(!Array.isArray(d.watchers)||!Number.isFinite(at))throw fail('Invalid watcher data.');
-    watchers=d.watchers.filter(w=>Number.isSafeInteger(Number(w.id))&&typeof w.name==='string'&&Number.isFinite(Date.parse(w.last_seen_at))).map(w=>({...w,id:Number(w.id)}));
-    if(!Array.isArray(d.help)||!d.war||typeof d.war.phase!=='string')throw fail('New server features not available.');
-    helpRequests=d.help.filter(h=>Number.isSafeInteger(Number(h.id))&&typeof h.name==='string'&&Number.isSafeInteger(Number(h.target))&&Number(h.target)>0&&Number(h.target)<=2147483647&&Number.isFinite(Date.parse(h.expires_at))).map(h=>({...h,id:Number(h.id),target:Number(h.target)}));
-    warStats=d.war;opsSynced=elapsed();
-    serverAt=at;synced=elapsed();const mine=watchers.find(w=>w.id===session.player.id);own=!!mine;if(mine)lastBeat=elapsed()-Math.max(0,at-Date.parse(mine.last_seen_at));render();
-  }
-  async function action(a,target=null){if(!valid(session))throw fail('Session expired.',401);const token=session.token;const body={action:a,session:token};if(target!==null)body.target=target;const d=await post(body,a==='logout'?ENDPOINT:OPS);if(a!=='logout')accept(d);}
-  async function authenticate(renew,explicit=false){
-    const expected=record,old=session;authRetryAt=Date.now()+60000;
-    if(!visible())throw fail('Open the active tab to connect.');
-    try{
-      const id=await verifyPublicKey();
-      if(!explicit&&(!approved(expected)||expected.playerId!==id))throw fail('Account changed. Approve the configured key again.',403);
-      if(!matches(await readRecord(),expected)||!visible())throw fail('Tab or session changed. Try again.');
-      const body={action:renew?'renew':'login',apiKey:apiKey};if(renew)body.session=old.token;
-      const d=await post(body);
-      const candidate={token:d.session,player:d.player,expires:Date.parse(d.expiresAt)};
-      if(!valid(candidate)||candidate.player.id!==id||(renew&&d.renewed!==true))throw fail('Invalid authentication response.');
-      try{await storeRecord({fingerprint,consent:true,playerId:id,session:candidate,...(DESKTOP?{desktopKey:apiKey}:{})},expected);}catch(e){try{await post({action:'logout',session:candidate.token});}catch{}throw e;}
-      msg();await action('list');
-    }catch(e){
-      if(e.status===403||e.status===401){
-        const current=await readRecord();
-        if(matches(current,expected)&&approved(expected)){
-          await revoke(expected);if(valid(old))try{await post({action:'logout',session:old.token});}catch{}
-        }else {await loadDesktopKey(current);adopt(current);}
-      }
-      throw e;
-    }
-  }
-  async function run(fn){
-    if(busy||Date.now()<waitUntil)return;
-    busy=true;
-    for(const b of panel.querySelectorAll('button'))if(b.id!=='toggle'&&b.id!=='opsHelp'&&b.id!=='opsHits')b.disabled=true;
-    render();
-    try{await fn();}catch(e){
-      if(e.status===401&&approved(record)){try{const current=await readRecord();if(matches(current,record))await revoke(record);else {await loadDesktopKey(current);adopt(current);}}catch{}}
-      msg(e.message||'Connection failed.',true);
-    }finally{
-      busy=false;
-      for(const b of panel.querySelectorAll('button'))b.disabled=false;
-      render();
-      if(pendingToggle&&!drainingToggle)void drainToggle();
-      else if(pendingHelp&&!drainingHelp)void drainHelp();
-    }
-  }
-  // Serialize writes with an in-flight poll/renewal, but never discard a tap.
-  async function drainToggle(){
-    if(busy||drainingToggle||!pendingToggle)return;
-    drainingToggle=true;
-    const command=pendingToggle;
-    try{
-      if(Date.now()<waitUntil){msg('Rate limited. Try again after one minute.',true);return;}
-      await run(async()=>{
-        await tabState();
-        if(!visible())throw fail('Open the active tab and try again.');
-        await refreshRecord();
-        if(!valid(session)||session.player.id!==command.playerId)throw fail('Session changed. Reconnect or try again.');
-        // One server write; no preliminary watcher-list request.
-        try{await action(command.action);}catch(e){
-          // A lost response may mean the write succeeded. Do not show old data as confirmed.
-          synced=0;lastPoll=-POLL_MS;throw e;
-        }
-        if(own!==(command.action==='start')){synced=0;lastPoll=-POLL_MS;throw fail('Status not confirmed. Refresh and try again.');}
-        lastPoll=elapsed();msg();
-      });
-    }finally{
-      pendingToggle=null;drainingToggle=false;render();if(pendingHelp)void drainHelp();
-    }
-  }
-  $('#login').addEventListener('submit',e=>{e.preventDefault();if(!ready||!$('#consent').checked)return;run(async()=>{
-    await tabState();await refreshRecord();if(approved(record))return;
-    if(DESKTOP){apiKey=$('#desktopKey').value.trim();if(!keyOK()){apiKey='';throw fail('Enter a 16-character Public Only key.');}fingerprint=await keyFingerprint(apiKey);}
-    msg('Verifying…');try{await authenticate(false,true);$('#desktopKey').value='';setExpanded(false);}finally{if(DESKTOP&&!approved(record)){apiKey='';fingerprint=null;}}
-  });});
-  $('#toggle').addEventListener('click',()=>{
-    if(pendingToggle||!valid(session)||!synced||elapsed()-synced>=45000||Date.now()<waitUntil)return;
-    pendingToggle={action:own?'stop':'start',playerId:session.player.id};
-    msg();render();void drainToggle();
-  });
-  $('#refresh').addEventListener('click',()=>run(async()=>{await tabState();if(!visible())return;await refreshRecord();await action('list');msg();}));
-  $('#logout').addEventListener('click',()=>run(async()=>{await refreshRecord();const old=session;await revoke(record);if(valid(old)){try{await post({action:'logout',session:old.token});}catch{msg('Auto-login disabled. Server session may remain until expiry.',true);return;}}msg('Disconnected.');}));
-  bar.addEventListener('click',()=>{setExpanded(panel.hidden);render();});
-  $('#dock').addEventListener('click',()=>{display.top=!display.top;syncDisplayControls();saveDisplay();});
-  $('#noseMode').addEventListener('change',()=>{display.mode=$('#noseMode').value==='bar'?'bar':'icon';syncDisplayControls();saveDisplay();});
-  $('#noseOpacity').addEventListener('input',()=>{displayTouched=true;display.opacity=normalizeDisplay({opacity:Number($('#noseOpacity').value)}).opacity;$('#noseOpacityValue').textContent=display.opacity+'%';applyDisplay();});
-  $('#noseOpacity').addEventListener('change',saveDisplay);
-  async function cycle(){
-    if(!allowedPage()){host.hidden=true;return;}host.hidden=false;render();
-    if(!ready||busy||pendingToggle||pendingHelp||document.hidden||Date.now()<waitUntil||elapsed()-lastPoll<POLL_MS)return;lastPoll=elapsed();
-    await run(async()=>{
-      await tabState();if(!visible())return;await refreshRecord();if(!approved(record))return;
-      if(!valid(session)){if(Date.now()>=authRetryAt)await authenticate(false);return;}
-      if(pendingToggle||pendingHelp)return;
-      if(own&&elapsed()-lastBeat>=30000)await action('heartbeat');
-      else await action('list');
-      if(!pendingToggle&&!pendingHelp&&session.expires-Date.now()<=5*60000&&Date.now()>=authRetryAt)await authenticate(true);
-      if(!pendingToggle&&!pendingHelp&&!panel.hidden&&!$('#opsHitPanel').hidden&&opsFresh()&&['live','finished'].includes(warStats?.phase)&&elapsed()-rankAttempt>=30000)await refreshRanking();
-      msg();
-    });
-  }
-  async function init(){
-    await loadDisplay();
-    $('#desktopKey').hidden=!DESKTOP;
-    $('#keyInstructions').textContent=MOBILE?'Assign a dedicated Public Only key in PDA script settings, then reload.':DESKTOP?'Desktop: enter a dedicated Public Only key. Approving login remembers it in Tampermonkey storage for automatic renewal.':'Use Torn PDA or install this script in Tampermonkey.';
-    if(!storage||!globalThis.crypto?.subtle||(MOBILE&&!keyOK())){msg(MOBILE?'Set a dedicated Public Only key in PDA script settings and reload.':'Supported userscript storage or browser crypto unavailable.',true);return;}
-    try{const r=await readRecord();if(MOBILE)fingerprint=await keyFingerprint(apiKey);else await loadDesktopKey(r);adopt(r);ready=true;}
-    catch{msg('Private userscript storage unavailable.',true);return;}
-    render();lastPoll=-POLL_MS;await cycle();setInterval(()=>{void cycle();},1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){lastPoll=-POLL_MS;void cycle();}});
-  }
-  // Live server-confirmed faction operations. Never infer an active fight from the URL alone.
-  const opsCompact=$('#opsCompact');
-  function targetFromPage(){
-    const u=new URL(location.href);if(!['/loader.php','/page.php'].includes(u.pathname)||u.searchParams.get('sid')!=='attack')return null;
-    const x=u.searchParams.get('user2ID');if(!/^[1-9][0-9]{0,9}$/.test(x||''))return null;
-    const n=Number(x);return Number.isSafeInteger(n)&&n<=2147483647&&n!==session?.player.id?n:null;
-  }
-  function opsFresh(){return valid(session)&&opsSynced>0&&elapsed()-opsSynced<15000;}
-  function activeHelp(){const time=serverAt+Math.max(0,elapsed()-synced);return opsFresh()?helpRequests.filter(h=>Date.parse(h.expires_at)>time):[];}
-  function remaining(h){return Math.max(0,Math.ceil((Date.parse(h.expires_at)-serverAt-Math.max(0,elapsed()-synced))/1000));}
-  function join(h){if(!visible()||!activeHelp().some(x=>x.id===h.id&&x.target===h.target)||h.id===session?.player.id)return;location.assign('https://www.torn.com/loader.php?sid=attack&user2ID='+encodeURIComponent(String(h.target)));}
-  function opsRender(){
-    const connected=valid(session),fresh=opsFresh(),alerts=activeHelp(),mine=alerts.find(h=>h.id===session?.player.id),incoming=alerts.filter(h=>h.id!==session?.player.id),first=incoming[0]||mine;
-    $('#opsFeatures').hidden=!connected;opsCompact.hidden=!first||!panel.hidden;
-    bar.classList.toggle('ops-danger',!!first);panel.classList.toggle('ops-raised',false);applyDisplay(!!first);
-    if(first){$('#opsCompactText').textContent=(first.id===session.player.id?'Your request':first.name+' needs help')+' · '+remaining(first)+'s'+(alerts.length>1?' · +'+(alerts.length-1):'');$('#opsCompactAction').textContent=first.id===session.player.id?'Tap to manage':'⚔ JOIN ATTACK';}
-    const help=$('#opsHelp');help.disabled=!connected||!fresh||!!pendingHelp||Date.now()<waitUntil||(!mine&&!targetFromPage());
-    $('#opsHelpLabel').textContent=pendingHelp?(pendingHelp.action==='help_cancel'?'Cancelling…':'Sending…'):mine?'Cancel HELP':'⚠ HELP';
-    $('#opsHelpHint').textContent=!fresh?'Waiting for server':mine?'Expires in '+remaining(mine)+'s':targetFromPage()?'Request assistance':'Attack page only';
-    const list=$('#opsAlerts');list.hidden=!alerts.length;list.replaceChildren();
-    for(const h of alerts){const div=document.createElement('div');div.className='ops-alert';const title=document.createElement('strong');title.textContent=h.id===session.player.id?'Your HELP request':h.name+' needs assistance!';const count=document.createElement('div');count.className='small';count.textContent='Expires in '+remaining(h)+'s';const b=document.createElement('button');b.type='button';b.textContent=h.id===session.player.id?'Cancel request':'⚔ JOIN ATTACK';b.disabled=h.id===session.player.id&&!!pendingHelp;b.addEventListener('click',()=>h.id===session.player.id?queueHelp('help_cancel'):join(h));div.append(title,count,b);list.append(div);}
-    const w=warStats,validWar=fresh&&w&&!w.error&&Number.isFinite(Date.parse(w.checked_at))&&(serverAt+Math.max(0,elapsed()-synced)-Date.parse(w.checked_at)<(w.phase==='live'||w.phase==='syncing'?90000:360000));
-    const label=!validWar?'Unavailable':w.phase==='upcoming'?'Upcoming':w.phase==='syncing'?'Catching up':w.phase==='finished'?'Final result':w.phase==='live'?'Live estimate':'No war';
-    $('#opsHitState').textContent=label+' · your hits';$('#opsHitCount').textContent=validWar&&['live','finished','upcoming'].includes(w.phase)&&Number.isSafeInteger(Number(w.mine))?String(w.mine):'—';
-    $('#opsWarTitle').textContent=validWar&&w.id?'Ranked war #'+w.id:'Ranked war';
-    $('#opsHitInfo').textContent=!validWar?'War data unavailable or stale. Server setup or sync may be required.':w.phase==='upcoming'?'Starts '+new Date(w.start*1000).toLocaleString():w.phase==='syncing'?'Retrieving hits from the official war start. Total hidden until caught up.':w.phase==='none'?'No ranked war found.':'Faction hits: '+w.hits+' · Your hits: '+w.mine+' · War score: '+w.score+(w.phase==='live'?' · Chain: '+w.chain+' · Live estimate':' · Official final report');
-    renderRanking();
-  }
-  async function refreshRanking(){
-    if(!valid(session)||!visible()||panel.hidden||$('#opsHitPanel').hidden)return;
-    rankAttempt=elapsed();
-    try{
-      const d=await post({action:'leaderboard',session:session.token},OPS);
-      if(!Array.isArray(d.leaderboard)||d.leaderboard.length>1000)throw fail('Invalid leaderboard data.');
-      const rows=d.leaderboard.filter(x=>Number.isSafeInteger(Number(x.id))&&Number(x.id)>0&&Number.isSafeInteger(Number(x.rank))&&Number(x.rank)>0&&Number.isSafeInteger(Number(x.hits))&&Number(x.hits)>=0&&typeof x.name==='string');
-      ranking={...d,leaderboard:rows};rankAt=elapsed();
-    }catch(e){ranking=null;rankAt=0;if(e.status===401)throw e;}
-    renderRanking();
-  }
-  function renderRanking(){
-    const list=$('#rankRows'),status=$('#rankState');list.replaceChildren();
-    if(panel.hidden||$('#opsHitPanel').hidden)return;
-    if(!opsFresh()||!warStats||warStats.error){status.textContent='War data unavailable.';return;}
-    if(!['live','finished'].includes(warStats.phase)){status.textContent=warStats.phase==='upcoming'?'Starts with the next war.':'Waiting for complete war data.';return;}
-    const maxAge=warStats.phase==='live'?90000:360000;
-    if(!ranking||String(ranking.war_id)!==String(warStats.id)||ranking.phase!==warStats.phase||ranking.error||!Number.isFinite(Date.parse(ranking.checked_at))||serverAt+Math.max(0,elapsed()-synced)-Date.parse(ranking.checked_at)>=maxAge||elapsed()-rankAt>=60000){status.textContent='Waiting for leaderboard…';return;}
-    status.textContent=ranking.leaderboard.length?(warStats.phase==='finished'?'Official final report':'Live estimate · updated periodically'):'No recorded hits yet.';
-    for(const r of ranking.leaderboard){const row=document.createElement('div');row.className='person small';row.textContent=r.rank+'. '+r.name+(Number(r.id)===session.player.id?' (you)':'')+' — '+r.hits;list.append(row);}
-  }
-  function queueHelp(a){
-    if(pendingHelp||!opsFresh()||Date.now()<waitUntil||!visible())return;
-    const mine=activeHelp().find(h=>h.id===session.player.id),target=a==='help_request'?targetFromPage():null;
-    if(a==='help_request'&&(!target||mine))return;if(a==='help_cancel'&&!mine)return;
-    pendingHelp={action:a,target,playerId:session.player.id};$('#opsFeedback').textContent=a==='help_request'?'Sending request…':'Cancelling request…';opsRender();void drainHelp();
-  }
-  async function drainHelp(){
-    if(busy||drainingHelp||pendingToggle||!pendingHelp)return;drainingHelp=true;const command=pendingHelp;
-    try{
-      if(Date.now()<waitUntil){$('#opsFeedback').textContent='Rate limited. Try again later.';return;}
-      await run(async()=>{
-        await tabState();await refreshRecord();if(!visible()||!valid(session)||session.player.id!==command.playerId){$('#opsFeedback').textContent='Tab or session changed. Try again.';throw fail('Tab or session changed. Try again.');}
-        if(command.action==='help_request'&&targetFromPage()!==command.target){$('#opsFeedback').textContent='Attack page changed. Try again.';throw fail('Attack page changed. Try again.');}
-        try{await action(command.action,command.target);}catch(e){opsSynced=0;lastPoll=-POLL_MS;$('#opsFeedback').textContent='Request not confirmed. Refreshing…';throw e;}
-        const mine=activeHelp().find(h=>h.id===session.player.id);$('#opsFeedback').textContent=command.action==='help_cancel'?(mine?'Cancellation unconfirmed.':'Request cancelled.'):(mine&&mine.target===command.target?'HELP sent to faction.':'Request unconfirmed.');lastPoll=elapsed();
-      });
-    }finally{pendingHelp=null;drainingHelp=false;opsRender();if(pendingToggle)void drainToggle();}
-  }
-  $('#opsHits').addEventListener('click',()=>{const p=$('#opsHitPanel');p.hidden=!p.hidden;$('#opsHits').setAttribute('aria-expanded',String(!p.hidden));if(!p.hidden){if(!ranking||String(ranking.war_id)!==String(warStats?.id))rankAttempt=-Infinity;renderRanking();if(!busy&&opsFresh()&&['live','finished'].includes(warStats?.phase)&&elapsed()-rankAttempt>=30000)void run(refreshRanking);}});
-  $('#opsHelp').addEventListener('click',()=>queueHelp(activeHelp().some(h=>h.id===session?.player.id)?'help_cancel':'help_request'));
-  opsCompact.addEventListener('click',()=>{const alerts=activeHelp(),first=alerts.find(h=>h.id!==session?.player.id);if(first)join(first);else{setExpanded(true);opsRender();}});
-  syncDisplayControls();opsRender();void init();
+  async function refreshRank(){if(!valid(session)||$('#panel').hidden||$('#hitPanel').hidden||!fresh()||!['live','finished'].includes(snapshot.war.phase))return;rankAt=mono();try{const d=checked(await post('/functions/v1/nose-ops',{action:'leaderboard',session:session.token}));if(!Array.isArray(d.leaderboard)||d.leaderboard.length>1000)throw error('Invalid leaderboard');ranking={...d,leaderboard:d.leaderboard.filter(x=>typeof x.name==='string'&&Number.isSafeInteger(Number(x.rank))&&Number.isSafeInteger(Number(x.hits)))};}catch{ranking=null;}}
+  async function run(fn){if(busy)return;busy=true;render();try{await fn();problem='';}catch(e){problem=e?.message&&e?.code!==undefined?e.message:'Connection or storage error.';if(e?.code===401){snapshot=null;ranking=null;session=null;clearTargets();retryAuth=0;}if(e?.code===429)nextPoll=mono()+5000;else nextPoll=mono()+5000;}finally{busy=false;render();if(pending)void drain();}}
+  function queue(action,t=null){if(!policyOK()||!fresh()||pending)return;pending={action,target:t,id:session.player.id};render();void drain();}
+  async function drain(){if(busy||!pending)return;const cmd=pending;await run(async()=>{try{await read();if(!await active()||!valid(session)||cmd.id!==session.player.id)throw error('Session or tab changed. Try again.');if(cmd.action.startsWith('target_')){await executeTarget(cmd);return;}if(cmd.action==='help_request'&&target()!==cmd.target)throw error('Attack page changed.');await rpc(cmd.action,cmd.target);if(cmd.action==='start'&&!myWatcher()||cmd.action==='stop'&&myWatcher()||cmd.action==='help_request'&&Number(myHelp()?.target)!==cmd.target||cmd.action==='help_cancel'&&myHelp())throw error('Server did not confirm the action.');}catch(e){if(cmd.action.startsWith('target_')){targetProblem=e.code!==undefined?e.message:'Target request failed.';targetData=null;targetNext=mono()+3100;targetRenderKey='';nextPoll=Math.min(nextPoll,mono()+3100);if(e.code===401)throw e;}else{snapshot=null;throw e;}}finally{pending=null;}});}
+  async function tick(){host.hidden=!allowed();render();if(!ready||busy||pending||!allowed()||document.hidden||mono()<nextPoll)return;nextPoll=mono()+5000;await run(async()=>{if(!await active())return;await read();if(!approved(record)||!policyOK())return;if(!valid(session)){if(Date.now()>=retryAuth)await auth();else return;}if(session.expires-Date.now()<=300000&&Date.now()>=retryAuth)await auth(false,true);const w=myWatcher();await rpc(w&&serverNow()-Date.parse(w.last_seen_at)>=30000?'heartbeat':'list');await maintainTargets();if(mono()-rankAt>=30000||!rankAt)await refreshRank();});}
+  $('#bar').addEventListener('click',()=>{const p=$('#panel');p.hidden=!p.hidden;if(!p.hidden&&targetOpen()&&!targetFresh())nextPoll=0;$('#bar').setAttribute('aria-expanded',String(!p.hidden));render();});
+  $('#connect').addEventListener('click',()=>{if(!$('#consent').checked){problem='Tick the consent checkbox first.';render();return;}void run(async()=>{await read();if(DESKTOP){key=$('#desktopKey').value.trim();if(!keyOK())throw error('Enter a dedicated Public Only key.');fp=await fingerprint(key);}await auth(true);policyApproval={fingerprint:fp,playerId:record.playerId};await storage.set(POLICY,policyApproval);$('#desktopKey').value='';await rpc();});});
+  $('#watch').addEventListener('click',()=>queue(myWatcher()?'stop':'start'));
+  $('#help').addEventListener('click',()=>{const mine=myHelp(),t=target();if(mine)queue('help_cancel');else if(t)queue('help_request',t);});
+  $('#hits').addEventListener('click',()=>{const p=$('#hitPanel');p.hidden=!p.hidden;if(!p.hidden)$('#targetPanel').hidden=true;render();if(!p.hidden&&!busy&&(!rankAt||mono()-rankAt>=30000))void run(refreshRank);});
+  $('#targets').addEventListener('click',()=>{const p=$('#targetPanel');p.hidden=!p.hidden;if(!p.hidden){$('#hitPanel').hidden=true;targetRenderKey='';if(!targetFresh())nextPoll=0;}render();if(!p.hidden)void tick();});
+  $('#targetSearch').addEventListener('input',()=>renderTargets());
+  $('#targetSearchToggle').addEventListener('click',()=>{const e=$('#targetSearch');e.hidden=!e.hidden;if(e.hidden)e.value='';else e.focus();renderTargets();});
+  $('#targetSort').addEventListener('change',()=>{display.sort=$('#targetSort').value==='weak'?'weak':'strong';targetRenderKey='';renderTargets();saveDisplay();});
+  $('#approvePolicy').addEventListener('click',()=>void run(async()=>{await read();if(!approved(record))throw error('Connect with Torn first.');policyApproval={fingerprint:fp,playerId:record.playerId};await storage.set(POLICY,policyApproval);nextPoll=0;}));
+  $('#targetReload').addEventListener('click',()=>{if(busy||pending)return;targetNext=Math.min(targetNext,Math.max(mono(),targetAt+3100));nextPoll=0;void tick();});
+  $('#releaseAll').addEventListener('click',()=>queueTarget('release_all'));
+  $('#refresh').addEventListener('click',()=>{if(!busy)void run(async()=>{await read();if(await active())await rpc();});});
+  $('#logout').addEventListener('click',()=>void run(async()=>{await read();const old=session,expected=record;await save(null,expected);policyApproval=null;await storage.set(POLICY,null);$('#consent').checked=false;if(valid(old)){const r=await post('/functions/v1/nose-auth',{action:'logout',session:old.token});if(r.code!==200||r.d?.success!==true)throw error('Local logout complete; server revocation unconfirmed.');}}));
+  let displayWrites=Promise.resolve();function saveDisplay(){const d={...display};displayWrites=displayWrites.catch(()=>{}).then(()=>storage.set(DISPLAY,d)).catch(()=>{problem='Display setting could not be saved.';render();});}
+  function controls(){$('#targetSort').value=display.sort;$('#mode').value=display.mode;$('#opacity').value=String(display.opacity);$('#opacityLabel').textContent=display.opacity+'%';$('#dock').textContent=display.top?'Move to bottom':'Move to top';render();}
+  $('#mode').addEventListener('change',()=>{display.mode=$('#mode').value==='bar'?'bar':'icon';controls();saveDisplay();});$('#opacity').addEventListener('input',()=>{display.opacity=Number($('#opacity').value);controls();});$('#opacity').addEventListener('change',saveDisplay);$('#dock').addEventListener('click',()=>{display.top=!display.top;controls();saveDisplay();});
+  async function init(){if(!storage||!globalThis.crypto?.subtle){problem='Run in Torn PDA or Tampermonkey.';render();return;}try{const d=await storage.get(DISPLAY,null);display={mode:d?.mode==='bar'?'bar':'icon',opacity:typeof d?.opacity==='number'&&Number.isFinite(d.opacity)?Math.min(100,Math.max(30,d.opacity)):70,top:d?.top===true,sort:d?.sort==='weak'?'weak':'strong'};policyApproval=await storage.get(POLICY,null);if(MOBILE&&keyOK())fp=await fingerprint(key);await adopt(await storage.get(STORE,null));ready=true;controls();await tick();setInterval(()=>void tick(),1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){nextPoll=0;void tick();}});}catch{problem='Private script storage unavailable.';render();}}
+  render();void init();
 })();
