@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Order Of The Nose
 // @namespace    order-of-the-nose-49903
-// @version      1.2.1
+// @version      1.2.2
 // @description  Private faction chain watcher, ranked war hits and manual HELP for Torn PDA and desktop
 // @author       QuaReack
 // @match        https://*.torn.com/factions.php*
@@ -50,6 +50,16 @@
   
   details{font-size:11px;color:#aeb6c2}summary{cursor:pointer;padding:5px 0} .stop{background:#47262a;color:#ffaaaa;border-color:#704048} .message:empty{display:none} #login p{margin:0} .foot{display:flex;justify-content:space-between;align-items:center}
   .ops-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}.ops-grid button{display:grid;justify-items:center;gap:3px;min-height:52px;font-weight:800}.ops-hits{border-color:#76632e;color:#d4af37}.ops-help{background:#7c2831;border-color:#b24d58;color:#fff}.ops-value{font-size:18px;font-weight:800;font-variant-numeric:tabular-nums}.ops-label{font-size:9px;color:#aeb6c2;font-weight:500}.ops-card{background:#202630;border-radius:7px;padding:6px;display:grid;gap:5px}.ops-warning{font-size:10px;color:#d4af37}.ops-alert{background:#391d24;border:1px solid #d95f64;border-radius:8px;padding:6px;display:grid;gap:5px}.ops-alert strong{font-size:11px;color:#ffb0ae}.ops-alert button{background:#962f3a;border-color:#bf5962;font-size:11px;font-weight:800;color:white}.ops-alert .ops-cancel{background:#35262d}.ops-compact{margin-top:4px;width:100%;min-height:44px;text-align:center}.ops-compact strong{display:block}.ops-compact span{font-size:10px;overflow-wrap:anywhere}.ops-pulse{animation:nose-pulse 1.8s ease-in-out infinite}@keyframes nose-pulse{50%{box-shadow:0 0 0 2px #d95f6480}}@media(prefers-reduced-motion:reduce){.ops-pulse{animation:none}}#bar.ops-danger{border-color:#e86168;background:#32191e} .panel.ops-raised{bottom:calc(var(--ops-compact-height,64px) + 48px)}.panel.above.ops-raised{bottom:auto;top:calc(var(--ops-compact-height,64px) + 48px)}
+  /* Local appearance preferences only. An active HELP alert always uses the full bar. */
+  :host(.nose-mini){width:44px}
+  :host(.nose-mini) #bar{width:44px;height:44px;padding:0;justify-content:center;font-size:23px;border-radius:10px}
+  :host(.nose-mini) #bar .grow,:host(.nose-mini) #arrow{display:none}
+  :host(.nose-mini) #bar.nose-watching{border-color:#72d99c;box-shadow:0 0 0 1px #72d99c66}
+  :host(.nose-idle) #bar{opacity:var(--nose-idle-opacity,0.7)}
+  :host(.nose-idle) #bar:focus-visible{opacity:1}
+  .display-controls{display:grid;gap:5px;padding:6px;background:#202630;border-radius:7px}
+  .display-controls select{width:100%;min-height:44px;color:#e6e8eb;background:#252b35;border:1px solid #515966;border-radius:7px;font:inherit;padding:5px}
+  .display-controls input[type=range]{width:100%;accent-color:#d4af37;margin:5px 0;min-height:28px}
   </style><button id="bar" aria-expanded="false" type="button"><span aria-hidden="true">🛡</span><span class="grow"><span class="title">ORDER OF THE NOSE</span><span id="summary" class="status muted">Connect with Torn</span></span><span id="arrow" aria-hidden="true">▾</span></button>
   <button id="opsCompact" type="button" class="ops-alert ops-compact ops-pulse" hidden><strong>⚠ HELP REQUESTED</strong><span id="opsCompactText"></span><span id="opsCompactAction"></span></button>
   <section id="panel" class="panel" hidden><div class="stack">
@@ -77,16 +87,46 @@
       <div class="small muted" id="opsFeedback" role="status"></div>
       <div class="small muted">HELP shares your current attack link and name with verified members for 60 seconds. Only tap if assistance is needed.</div>
     </div>
-    <details><summary>⚙ Settings</summary><div class="stack"><button id="refresh" type="button" hidden>Refresh</button><button id="dock" type="button">Move bar</button><button id="logout" type="button" hidden>Disconnect &amp; disable auto-login</button><details><summary>Help and privacy</summary><div class="small">Watching and HELP notifications require an active visible browser or PDA tab on a supported page. HELP requests are manual and expire after 60 seconds. War statistics are collected server-side. HELP opens only a Torn attack page; it never clicks attack controls. After 90 seconds without a heartbeat your status expires. Renewals recheck your Public Only key and membership. A connection is not proof of attention. Disconnect to revoke saved consent and the session. On mobile the API key remains in PDA settings; on desktop it is stored in Tampermonkey script storage and removed when you disconnect. Use a dedicated Public Only key. Supabase receives the key for authentication and stores player identity, session hash, watcher status and timestamps.</div></details></div></details>
-    <div class="foot"><span class="small muted">V1.2.1</span><span class="credit">created by QuaReack</span></div>
+    <details><summary>⚙ Settings</summary><div class="stack"><button id="refresh" type="button" hidden>Refresh</button><div class="display-controls"><strong>Display</strong><label for="noseMode">Minimised style</label><select id="noseMode"><option value="icon">Small shield icon</option><option value="bar">Original bar</option></select><label for="noseOpacity">Idle opacity: <span id="noseOpacityValue">70%</span></label><input id="noseOpacity" type="range" min="30" max="100" step="5" value="70"><div class="small muted" id="noseOpacityPreview" style="padding:5px;border:1px solid #65552a;border-radius:6px;background:#141820;text-align:center">🛡 Idle preview</div><div class="small muted">While watching, expanded, or receiving HELP, the display stays fully visible.</div><button id="dock" type="button">Move bar</button><div id="noseDisplayStatus" class="small muted" role="status"></div></div><button id="logout" type="button" hidden>Disconnect &amp; disable auto-login</button><details><summary>Help and privacy</summary><div class="small">Watching and HELP notifications require an active visible browser or PDA tab on a supported page. HELP requests are manual and expire after 60 seconds. War statistics are collected server-side. HELP opens only a Torn attack page; it never clicks attack controls. After 90 seconds without a heartbeat your status expires. Renewals recheck your Public Only key and membership. A connection is not proof of attention. Disconnect to revoke saved consent and the session. On mobile the API key remains in PDA settings; on desktop it is stored in Tampermonkey script storage and removed when you disconnect. Use a dedicated Public Only key. Supabase receives the key for authentication and stores player identity, session hash, watcher status and timestamps.</div></details></div></details>
+    <div class="foot"><span class="small muted">V1.2.2</span><span class="credit">created by QuaReack</span></div>
   </div></section>`;
   const $ = x => sh.querySelector(x);
   const bar=$('#bar'), panel=$('#panel');
   let record=null, fingerprint=null, session=null, watchers=[], synced=0, serverAt=0, own=false;
-  let busy=false, lastBeat=0, lastPoll=0, authRetryAt=0, waitUntil=0, tab=null, top=false;
+  let busy=false, lastBeat=0, lastPoll=0, authRetryAt=0, waitUntil=0, tab=null;
   let ready=false, pendingToggle=null, drainingToggle=false, pendingHelp=null, drainingHelp=false;
   let helpRequests=[], warStats=null, opsSynced=0;
   let ranking=null, rankAt=0, rankAttempt=-Infinity;
+  const DISPLAY_STORE='nose-display-v122';
+  let display={mode:'icon',opacity:70,top:false},displayTouched=false,displayWrites=Promise.resolve();
+  function normalizeDisplay(v){return {mode:v?.mode==='bar'?'bar':'icon',opacity:typeof v?.opacity==='number'&&Number.isFinite(v.opacity)?Math.min(100,Math.max(30,Math.round(v.opacity/5)*5)):70,top:v?.top===true};}
+  function applyDisplay(hasAlert=bar.classList.contains('ops-danger')){
+    const collapsed=panel.hidden;
+    host.classList.toggle('nose-mini',collapsed&&display.mode==='icon'&&!hasAlert);
+    host.classList.toggle('nose-idle',collapsed&&!hasAlert&&!own&&!pendingToggle);
+    bar.classList.toggle('nose-watching',own);
+    host.style.setProperty('--nose-idle-opacity',String(display.opacity/100));
+    $('#noseOpacityPreview').style.opacity=String(display.opacity/100);
+    host.style.top=display.top?'calc(56px + env(safe-area-inset-top,0px))':'';
+    host.style.bottom=display.top?'auto':'';
+    panel.classList.toggle('above',display.top);
+    bar.setAttribute('aria-label','Order Of The Nose. '+(hasAlert?'HELP requested. ':($('#summary').textContent||'')+'. ')+(collapsed?'Open panel':'Close panel'));
+  }
+  function syncDisplayControls(){
+    $('#noseMode').value=display.mode;$('#noseOpacity').value=String(display.opacity);
+    $('#noseOpacityValue').textContent=display.opacity+'%';
+    $('#dock').textContent=display.top?'Move to bottom':'Move to top';applyDisplay();
+  }
+  async function loadDisplay(){
+    if(!storage)return;
+    try{const stored=await storage.get(DISPLAY_STORE,null);if(!displayTouched){display=normalizeDisplay(stored);syncDisplayControls();}}
+    catch{$('#noseDisplayStatus').textContent='Display settings could not be loaded.';}
+  }
+  function saveDisplay(){
+    displayTouched=true;const snapshot={...display};
+    if(!storage){$('#noseDisplayStatus').textContent='Display settings cannot be saved on this device.';return;}
+    displayWrites=displayWrites.catch(()=>{}).then(async()=>{try{await storage.set(DISPLAY_STORE,snapshot);$('#noseDisplayStatus').textContent='Saved on this device.';}catch{$('#noseDisplayStatus').textContent='Could not save display settings.';}});
+  }
   const POLL_MS=5000;
   const elapsed=()=>performance.now();
   const keyOK=()=>/^[a-zA-Z0-9]{16}$/.test(apiKey);
@@ -132,7 +172,7 @@
     $('#login').hidden=connected||approved(record);$('#dash').hidden=!connected;$('#refresh').hidden=!connected;$('#logout').hidden=!approved(record)&&!connected;
     opsRender();
     if(!connected)return;
-    if(pendingToggle){summary.textContent=pendingToggle.action==='start'?'Starting…':'Stopping…';summary.className='status muted';}
+    if(pendingToggle){summary.textContent=pendingToggle.action==='start'?'Starting…':'Stopping…';summary.className='status muted';applyDisplay();}
     $('#identity').textContent='Signed in as '+session.player.name;
     const toggle=$('#toggle');
     toggle.textContent=pendingToggle?(pendingToggle.action==='start'?'Starting…':'Stopping…'):(own?'Stop watching':'Start watching');
@@ -228,7 +268,10 @@
   $('#refresh').addEventListener('click',()=>run(async()=>{await tabState();if(!visible())return;await refreshRecord();await action('list');msg();}));
   $('#logout').addEventListener('click',()=>run(async()=>{await refreshRecord();const old=session;await revoke(record);if(valid(old)){try{await post({action:'logout',session:old.token});}catch{msg('Auto-login disabled. Server session may remain until expiry.',true);return;}}msg('Disconnected.');}));
   bar.addEventListener('click',()=>{setExpanded(panel.hidden);render();});
-  $('#dock').addEventListener('click',()=>{top=!top;host.style.top=top?'calc(56px + env(safe-area-inset-top,0px))':'';host.style.bottom=top?'auto':'';panel.classList.toggle('above',top);});
+  $('#dock').addEventListener('click',()=>{display.top=!display.top;syncDisplayControls();saveDisplay();});
+  $('#noseMode').addEventListener('change',()=>{display.mode=$('#noseMode').value==='bar'?'bar':'icon';syncDisplayControls();saveDisplay();});
+  $('#noseOpacity').addEventListener('input',()=>{displayTouched=true;display.opacity=normalizeDisplay({opacity:Number($('#noseOpacity').value)}).opacity;$('#noseOpacityValue').textContent=display.opacity+'%';applyDisplay();});
+  $('#noseOpacity').addEventListener('change',saveDisplay);
   async function cycle(){
     if(!allowedPage()){host.hidden=true;return;}host.hidden=false;render();
     if(!ready||busy||pendingToggle||pendingHelp||document.hidden||Date.now()<waitUntil||elapsed()-lastPoll<POLL_MS)return;lastPoll=elapsed();
@@ -244,6 +287,7 @@
     });
   }
   async function init(){
+    await loadDisplay();
     $('#desktopKey').hidden=!DESKTOP;
     $('#keyInstructions').textContent=MOBILE?'Assign a dedicated Public Only key in PDA script settings, then reload.':DESKTOP?'Desktop: enter a dedicated Public Only key. Approving login remembers it in Tampermonkey storage for automatic renewal.':'Use Torn PDA or install this script in Tampermonkey.';
     if(!storage||!globalThis.crypto?.subtle||(MOBILE&&!keyOK())){msg(MOBILE?'Set a dedicated Public Only key in PDA script settings and reload.':'Supported userscript storage or browser crypto unavailable.',true);return;}
@@ -265,7 +309,7 @@
   function opsRender(){
     const connected=valid(session),fresh=opsFresh(),alerts=activeHelp(),mine=alerts.find(h=>h.id===session?.player.id),incoming=alerts.filter(h=>h.id!==session?.player.id),first=incoming[0]||mine;
     $('#opsFeatures').hidden=!connected;opsCompact.hidden=!first||!panel.hidden;
-    bar.classList.toggle('ops-danger',!!first);panel.classList.toggle('ops-raised',false);
+    bar.classList.toggle('ops-danger',!!first);panel.classList.toggle('ops-raised',false);applyDisplay(!!first);
     if(first){$('#opsCompactText').textContent=(first.id===session.player.id?'Your request':first.name+' needs help')+' · '+remaining(first)+'s'+(alerts.length>1?' · +'+(alerts.length-1):'');$('#opsCompactAction').textContent=first.id===session.player.id?'Tap to manage':'⚔ JOIN ATTACK';}
     const help=$('#opsHelp');help.disabled=!connected||!fresh||!!pendingHelp||Date.now()<waitUntil||(!mine&&!targetFromPage());
     $('#opsHelpLabel').textContent=pendingHelp?(pendingHelp.action==='help_cancel'?'Cancelling…':'Sending…'):mine?'Cancel HELP':'⚠ HELP';
@@ -321,5 +365,5 @@
   $('#opsHits').addEventListener('click',()=>{const p=$('#opsHitPanel');p.hidden=!p.hidden;$('#opsHits').setAttribute('aria-expanded',String(!p.hidden));if(!p.hidden){if(!ranking||String(ranking.war_id)!==String(warStats?.id))rankAttempt=-Infinity;renderRanking();if(!busy&&opsFresh()&&['live','finished'].includes(warStats?.phase)&&elapsed()-rankAttempt>=30000)void run(refreshRanking);}});
   $('#opsHelp').addEventListener('click',()=>queueHelp(activeHelp().some(h=>h.id===session?.player.id)?'help_cancel':'help_request'));
   opsCompact.addEventListener('click',()=>{const alerts=activeHelp(),first=alerts.find(h=>h.id!==session?.player.id);if(first)join(first);else{setExpanded(true);opsRender();}});
-  opsRender();void init();
+  syncDisplayControls();opsRender();void init();
 })();
