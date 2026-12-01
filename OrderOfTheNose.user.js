@@ -1,8 +1,7 @@
-
 // ==UserScript==
 // @name         Order Of The Nose
 // @namespace    order-of-the-nose-49903
-// @version      1.3.0
+// @version      1.3.1
 // @description  War target reservations, FFScouter estimates and faction coordination
 // @author       QuaReack
 // @updateURL    https://raw.githubusercontent.com/QuaReack/Order-Of-The-Nose/main/OrderOfTheNose.user.js
@@ -32,7 +31,7 @@
   let key=MOBILE?'###PDA-APIKEY###':'', fp=null, record=null, session=null;
   let snapshot=null, received=0, busy=false, ready=false, pending=null, nextPoll=0, retryAuth=0, ranking=null, rankAt=0, tab=null, problem='';
   let targetData=null, targetAt=0, targetNext=0, targetBeat=0, targetProblem='', targetRenderKey='';
-  let display={mode:'icon',opacity:70,top:false,sort:'strong'};
+  let display={mode:'icon',opacity:70,height:35,side:'right',sort:'strong'};
   const POLICY='nose-policy-v130-7';let policyApproval=null;
   const policyOK=()=>!!fp&&policyApproval?.fingerprint===fp&&policyApproval?.playerId===record?.playerId;
   const host=document.createElement('div');host.id='nose-49903-v11';document.body.append(host);
@@ -46,7 +45,7 @@
   <details id="policy" open><summary>API data policy</summary><table id="policyTable"><tbody><tr><th>Data Storage</th><td>Persistent in project database until removed by operator: war history, enemy roster and estimates. Session hashes expire after 30 min; watcher, HELP and claim records are temporary; display settings and session token are local. Expired records may remain until cleanup.</td></tr><tr><th>Data Sharing</th><td>Verified faction 49903 members see coordination and war data; project administrators can access stored data. Server uses Torn and FFScouter; member keys are not sent to FFScouter.</td></tr><tr><th>Purpose of Use</th><td>Faction coordination, ranked-war tracking and manual navigation; no automated gameplay.</td></tr><tr><th>Key Storage &amp; Sharing</th><td>Member key in PDA or private desktop userscript storage (not encrypted vault); sent over HTTPS to Torn and nose-auth for verification/renewal. Backend is designed not to retain raw member keys. Operator war and FFScouter keys are stored as server secrets.</td></tr><tr><th>Key Access Level</th><td>Members: dedicated Public Only. Operator: faction-authorised Limited for war data; registered Custom key for FFScouter (subject to its own data policy).</td></tr></tbody></table><small>Disconnect stops this script and requests session revocation. Contact the project operator for retained data removal. <a href="https://www.torn.com/api.html" style="color:#a8c9ff">Torn API terms</a> · <a href="https://ffscouter.com/" style="color:#a8c9ff">FFScouter</a></small></details><div id="policyGate" class="stack" hidden><strong class="title">Updated data policy</strong><small>Review the policy above before continuing.</small><button id="approvePolicy" class="gold" type="button">Accept data policy</button></div><div id="login" class="stack"><input id="desktopKey" type="password" autocomplete="off" maxlength="16" placeholder="Dedicated Public Only API key" hidden><div class="muted">On PDA, assign a dedicated Public Only key in script settings. The key is checked with Torn before being sent to our Supabase authentication function. Supabase stores your player identity, hashed session, watcher status and timestamps. Verified faction members see watcher names, war hits, manually requested HELP links and target claims. Claims share your player name with faction members and are maintained while this script is active. Desktop remembers your key in private script storage (not an encrypted vault). Sessions last 30 minutes and renew while active.</div><label class="muted"><input type="checkbox" id="consent"> I accept the API data policy and approve authentication, automatic renewal and faction coordination.</label><button id="connect" class="gold" type="button">Connect with Torn</button></div>
   <div id="dash" class="stack" hidden><div id="identity" class="muted"></div><div id="watchers" class="stack"></div><button class="gold" id="watch" type="button">Start watching</button><div class="muted" id="sync"></div>
   <div class="row three"><button id="hits" type="button">⚔ HITS<span id="hitCount" class="count">—</span><small>Your hits</small></button><button class="red" id="help" type="button">⚠ HELP</button><button id="targets" type="button">TARGETS<span class="count" id="targetCount">—</span><small>Your claims</small></button></div><div id="helpList" class="stack"></div><div id="hitPanel" class="stack item" hidden><div id="warInfo" class="muted"></div><strong>Faction leaderboard</strong><div id="rankList" class="stack"></div></div><div id="targetPanel" class="stack item" hidden><div class="targettools"><strong class="title">WAR TARGETS</strong><select id="targetSort" aria-label="Sort estimates"><option value="strong">Strongest ↓</option><option value="weak">Weakest ↓</option></select><button id="targetSearchToggle" type="button" hidden aria-label="Toggle search" title="Search">⌕</button><button id="targetReload" type="button" aria-label="Refresh targets" title="Refresh">↻</button></div><div id="targetSummary" class="muted"></div><div id="targetMessage" class="bad" role="status"></div><input type="search" id="targetSearch" placeholder="Search name or ID" aria-label="Search war targets" hidden><button id="releaseAll" class="red" type="button" hidden>Release all</button><div id="targetList"></div><small>FFScouter estimates · Claims expire after 90s without heartbeat.</small></div></div>
-  <details id="settings"><summary>⚙ Settings</summary><div class="stack"><button id="refresh" type="button">Refresh</button><label class="muted">Minimised style<select id="mode"><option value="icon">Small shield icon</option><option value="bar">Original bar</option></select></label><label class="muted">Idle opacity: <span id="opacityLabel"></span><input id="opacity" type="range" min="30" max="100" step="5"></label><button id="dock" type="button">Move to top</button><button id="logout" type="button">Disconnect &amp; disable auto-login</button></div></details><div id="footer" class="foot"><span>V1.3.0</span><span>created by QuaReack</span></div></section>`;
+  <details id="settings"><summary>⚙ Settings</summary><div class="stack"><button id="refresh" type="button">Refresh</button><label class="muted">Minimised style<select id="mode"><option value="icon">Small shield icon</option><option value="bar">Original bar</option></select></label><label class="muted">Idle opacity: <span id="opacityLabel"></span><input id="opacity" type="range" min="30" max="100" step="5"></label><label class="muted">Vertical position: <span id="heightLabel"></span><input id="height" type="range" min="0" max="100" step="5" aria-label="Vertical position, lower to higher"></label><label class="muted">Screen side<select id="side"><option value="right">Right</option><option value="left">Left</option></select></label><button id="resetPosition" type="button">Reset position</button><button id="logout" type="button">Disconnect &amp; disable auto-login</button></div></details><div id="footer" class="foot"><span>V1.3.1</span><span>created by QuaReack</span></div></section>`;
   const $=s=>sh.querySelector(s);
   const mono=()=>performance.now();
   const keyOK=()=>/^[a-zA-Z0-9]{16}$/.test(key);
@@ -204,6 +203,33 @@
     else if(policy.dataset.placement!=='footer'){policy.open=false;}
     policy.dataset.placement=position;
   }
+  // UI positioning only: no additional network or gameplay operations.
+  function positionOverlay(){
+    const bar=$('#bar'),panel=$('#panel');
+    const h=Math.max(44,Math.ceil(bar.offsetHeight||44));
+    const f=display.height/100, down=1-f;
+    host.style.left=display.side==='left'?'8px':'auto';
+    host.style.right=display.side==='right'?'8px':'auto';
+    host.style.bottom='auto';
+    // 0% = lower edge; 100% = upper edge. Preserve the original safe-area margins.
+    host.style.top='clamp(0px, calc('+100*down+'% + '+(56*f-(76+h)*down)+'px + env(safe-area-inset-top, 0px) * '+f+' - env(safe-area-inset-bottom, 0px) * '+down+'), max(0px, calc(100% - '+h+'px)))';
+    panel.style.left=display.side==='left'?'0':'auto';
+    panel.style.right=display.side==='right'?'0':'auto';
+    const rect=bar.getBoundingClientRect();
+    const viewport=window.visualViewport;
+    const viewTop=viewport?viewport.offsetTop:0;
+    const viewHeight=viewport?viewport.height:window.innerHeight;
+    const above=Math.max(0,rect.top-viewTop-8);
+    const below=Math.max(0,viewTop+viewHeight-rect.bottom-8);
+    const opensDown=below>above;
+    panel.classList.toggle('top',opensDown);
+    panel.style.top=opensDown?(h+6)+'px':'auto';
+    panel.style.bottom=opensDown?'auto':(h+6)+'px';
+    panel.style.maxHeight=Math.max(0,Math.floor(Math.min(viewHeight*0.65,Math.max(above,below)-6)))+'px';
+  }
+  window.addEventListener('resize',positionOverlay);
+  window.visualViewport?.addEventListener('resize',positionOverlay);
+  window.visualViewport?.addEventListener('scroll',positionOverlay);
   function render(){
     const signed=valid(session), f=fresh(), w=watchers(), own=myWatcher(), all=alerts(), mine=myHelp(), incoming=all.find(h=>Number(h.id)!==session?.player.id), alert=incoming||mine;
     $('#policyGate').hidden=!approved(record)||policyOK();$('#login').hidden=signed||!$('#policyGate').hidden;$('#dash').hidden=!signed||!policyOK();updatePolicyPlacement(signed && policyOK());$('#connect').disabled=!ready||busy;$('#refresh').disabled=!signed||busy;$('#logout').disabled=!ready||busy;$('#desktopKey').hidden=!DESKTOP;
@@ -219,7 +245,7 @@
     $('#help').textContent=pending?.action==='help_request'?'Sending…':pending?.action==='help_cancel'?'Cancelling…':mine?'Cancel HELP':'⚠ HELP';$('#help').disabled=!f||!!pending||(!mine&&!target());
     const list=$('#helpList');list.replaceChildren();for(const h of all){const e=item((Number(h.id)===session?.player.id?'Your HELP request':h.name+' needs help')+' · '+Math.max(0,Math.ceil((Date.parse(h.expires_at)-serverNow())/1000))+'s','alertbox');const b=document.createElement('button');b.type='button';b.textContent=Number(h.id)===session?.player.id?'Cancel request':'⚔ JOIN ATTACK';b.disabled=Number(h.id)===session?.player.id&&!!pending;b.addEventListener('click',()=>Number(h.id)===session?.player.id?queue('help_cancel'):openAttack(h));e.append(b);list.append(e);}
     const bar=$('#bar'), panel=$('#panel'), icon=display.mode==='icon'&&!alert&&panel.hidden;bar.className=(icon?'icon ':'')+(alert?'alert':own?'watching':'');bar.style.opacity=panel.hidden&&!own&&!alert?String(display.opacity/100):'1';$('#barWords').hidden=icon;$('#barWords').textContent=alert?(incoming?incoming.name+' needs HELP':'Your HELP request'):signed?(f?(w.length?w.length+' watching':'No confirmed watchers'):'Status unconfirmed'):'Connect with Torn';bar.setAttribute('aria-label','Order Of The Nose. '+$('#barWords').textContent);
-    host.style.top=display.top?'calc(56px + env(safe-area-inset-top,0px))':'';host.style.bottom=display.top?'auto':'';panel.classList.toggle('top',display.top);renderTargets();
+    positionOverlay();renderTargets();
   }
   async function refreshRank(){if(!valid(session)||$('#panel').hidden||$('#hitPanel').hidden||!fresh()||!['live','finished'].includes(snapshot.war.phase))return;rankAt=mono();try{const d=checked(await post('/functions/v1/nose-ops',{action:'leaderboard',session:session.token}));if(!Array.isArray(d.leaderboard)||d.leaderboard.length>1000)throw error('Invalid leaderboard');ranking={...d,leaderboard:d.leaderboard.filter(x=>typeof x.name==='string'&&Number.isSafeInteger(Number(x.rank))&&Number.isSafeInteger(Number(x.hits)))};}catch{ranking=null;}}
   async function run(fn){if(busy)return;busy=true;render();try{await fn();problem='';}catch(e){problem=e?.message&&e?.code!==undefined?e.message:'Connection or storage error.';if(e?.code===401){snapshot=null;ranking=null;session=null;clearTargets();retryAuth=0;}if(e?.code===429)nextPoll=mono()+5000;else nextPoll=mono()+5000;}finally{busy=false;render();if(pending)void drain();}}
@@ -241,8 +267,8 @@
   $('#refresh').addEventListener('click',()=>{if(!busy)void run(async()=>{await read();if(await active())await rpc();});});
   $('#logout').addEventListener('click',()=>void run(async()=>{await read();const old=session,expected=record;await save(null,expected);policyApproval=null;await storage.set(POLICY,null);$('#consent').checked=false;if(valid(old)){const r=await post('/functions/v1/nose-auth',{action:'logout',session:old.token});if(r.code!==200||r.d?.success!==true)throw error('Local logout complete; server revocation unconfirmed.');}}));
   let displayWrites=Promise.resolve();function saveDisplay(){const d={...display};displayWrites=displayWrites.catch(()=>{}).then(()=>storage.set(DISPLAY,d)).catch(()=>{problem='Display setting could not be saved.';render();});}
-  function controls(){$('#targetSort').value=display.sort;$('#mode').value=display.mode;$('#opacity').value=String(display.opacity);$('#opacityLabel').textContent=display.opacity+'%';$('#dock').textContent=display.top?'Move to bottom':'Move to top';render();}
-  $('#mode').addEventListener('change',()=>{display.mode=$('#mode').value==='bar'?'bar':'icon';controls();saveDisplay();});$('#opacity').addEventListener('input',()=>{display.opacity=Number($('#opacity').value);controls();});$('#opacity').addEventListener('change',saveDisplay);$('#dock').addEventListener('click',()=>{display.top=!display.top;controls();saveDisplay();});
-  async function init(){if(!storage||!globalThis.crypto?.subtle){problem='Run in Torn PDA or Tampermonkey.';render();return;}try{const d=await storage.get(DISPLAY,null);display={mode:d?.mode==='bar'?'bar':'icon',opacity:typeof d?.opacity==='number'&&Number.isFinite(d.opacity)?Math.min(100,Math.max(30,d.opacity)):70,top:d?.top===true,sort:d?.sort==='weak'?'weak':'strong'};policyApproval=await storage.get(POLICY,null);if(MOBILE&&keyOK())fp=await fingerprint(key);await adopt(await storage.get(STORE,null));ready=true;controls();await tick();setInterval(()=>void tick(),1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){nextPoll=0;void tick();}});}catch{problem='Private script storage unavailable.';render();}}
+  function controls(){$('#targetSort').value=display.sort;$('#mode').value=display.mode;$('#opacity').value=String(display.opacity);$('#opacityLabel').textContent=display.opacity+'%';$('#height').value=String(display.height);$('#heightLabel').textContent=display.height+'%';$('#side').value=display.side;render();}
+  $('#mode').addEventListener('change',()=>{display.mode=$('#mode').value==='bar'?'bar':'icon';controls();saveDisplay();});$('#opacity').addEventListener('input',()=>{display.opacity=Number($('#opacity').value);controls();});$('#opacity').addEventListener('change',saveDisplay);$('#height').addEventListener('input',()=>{display.height=Math.min(100,Math.max(0,Number($('#height').value)||0));$('#heightLabel').textContent=display.height+'%';positionOverlay();});$('#height').addEventListener('change',saveDisplay);$('#side').addEventListener('change',()=>{display.side=$('#side').value==='left'?'left':'right';controls();saveDisplay();});$('#resetPosition').addEventListener('click',()=>{display.height=35;display.side='right';controls();saveDisplay();});
+  async function init(){if(!storage||!globalThis.crypto?.subtle){problem='Run in Torn PDA or Tampermonkey.';render();return;}try{const d=await storage.get(DISPLAY,null);display={mode:d?.mode==='bar'?'bar':'icon',opacity:typeof d?.opacity==='number'&&Number.isFinite(d.opacity)?Math.min(100,Math.max(30,d.opacity)):70,height:typeof d?.height==='number'&&Number.isFinite(d.height)?Math.min(100,Math.max(0,d.height)):d?.top===true?100:35,side:d?.side==='left'?'left':'right',sort:d?.sort==='weak'?'weak':'strong'};policyApproval=await storage.get(POLICY,null);if(MOBILE&&keyOK())fp=await fingerprint(key);await adopt(await storage.get(STORE,null));ready=true;controls();await tick();setInterval(()=>void tick(),1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){nextPoll=0;void tick();}});}catch{problem='Private script storage unavailable.';render();}}
   render();void init();
 })();
