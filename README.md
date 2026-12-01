@@ -1,97 +1,57 @@
-🛡️ Order Of The Nose
+# Order Of The Nose
 
-Version: 1.3.2
-Developer: QuaReack
-Faction: Order Of The Nose [49903]
+Version: 1.3.2  
+Developer: QuaReack  
+Faction ID: 49903
 
-Overview
+## About
 
-Order Of The Nose is a faction-exclusive userscript designed to improve communication, organisation and teamwork during chains and ranked wars in Torn.
+Order Of The Nose is a private faction userscript designed to improve communication, organisation and teamwork during chains and ranked wars.
 
-Features
+## Features
 
-👀 Chain watcher tracking
+- Chain watcher tracking
+- Personal war hit counter
+- Faction war leaderboard
+- Manual HELP requests
+- Target claiming (maximum 3 targets per member)
+- Automatic reservation expiration
+- FFScouter battle stat estimates
+- Enemy statuses and hospital countdowns
+- Manual attack page shortcuts
+- Adjustable position and transparency
 
-⚔️ Personal war hit counter
+## Installation
 
-🏆 Faction war leaderboard
+Compatible with Torn PDA and Tampermonkey.
 
-🚨 Manual HELP requests
+Requires a dedicated Public Only Torn API key.
 
-🎯 Target reservations with automatic expiration
+Install or update:
+https://raw.githubusercontent.com/QuaReack/Order-Of-The-Nose/main/OrderOfTheNose.user.js
 
-📊 Public FFScouter battle stat estimates
+## Security and Privacy
 
-🏥 Enemy statuses and hospital countdowns
+The script uses Torn's official API, FFScouter and Supabase. Access is restricted to verified faction members.
 
-🗡️ Manual attack page shortcuts
+API request limits, automatic cooldowns, invalid-key protection and temporary authentication sessions are implemented.
 
-🎨 Customisable position, transparency and display settings
+Data is stored in Supabase and local userscript storage. Coordination data is shared with verified faction members. Project administrators can access stored data.
 
-Installation
+Member API keys are stored locally and transmitted securely for verification. The backend is designed not to retain raw member keys. Separate operator keys are stored as server secrets.
 
-Designed for Torn PDA and Tampermonkey.
+The complete API data policy is available within the script before authentication.
 
-Install or update Order Of The Nose
+## Compliance
 
-A dedicated Public Only Torn API key is required.
+The script does not automate attacks, item usage or any other gameplay actions.
 
-Security & API Usage
+All automatic processes are limited to API data retrieval, authentication, information synchronisation and database maintenance.
 
-Official Torn API and FFScouter API integration.
+Official Torn staff compliance review is pending.
 
-Supabase backend with restricted database access.
+## Support
 
-Secure, temporary authentication sessions.
+For feedback, suggestions or bug reports, contact QuaReack.
 
-Persistent invalid-key protection.
-
-Centralised API rate limits and automatic cooldowns.
-
-Access restricted to verified faction members.
-
-API Data Policy
-
-Category
-
-Details
-
-Data Storage
-
-Supabase database and local userscript storage.
-
-Data Sharing
-
-Verified faction members and project administrators, as applicable.
-
-Purpose of Use
-
-Faction coordination, competitive war tracking and statistical analysis.
-
-Key Storage & Sharing
-
-Member keys are stored locally and transmitted securely for verification. The backend is designed not to retain raw member keys. Operator keys are stored as server secrets.
-
-Key Access Level
-
-Public Only for members. Separate authorised Limited and Custom keys for backend integrations.
-
-The complete data policy is available within the script before authentication.
-
-Torn Rules & Compliance
-
-The script is designed to comply with Torn's scripting and API rules.
-
-It does not automate attacks, item usage, energy expenditure or other gameplay actions. All gameplay actions remain under the player's control.
-
-Automatic operations are limited to API retrieval, authentication, information synchronisation and external database maintenance.
-
-Compliance status: Pending official Torn staff review.
-
-Feedback & Support
-
-Faction members are encouraged to report bugs and suggest improvements directly to QuaReack.
-
-One faction. One team. One nose.
-
-Created by QuaReack, for the faction.
+Created for the faction, by the faction.
