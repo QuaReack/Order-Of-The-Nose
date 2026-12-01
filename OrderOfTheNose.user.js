@@ -1,7 +1,8 @@
+
 // ==UserScript==
 // @name         Order Of The Nose
 // @namespace    order-of-the-nose-49903
-// @version      1.3.1
+// @version      1.3.2
 // @description  War target reservations, FFScouter estimates and faction coordination
 // @author       QuaReack
 // @updateURL    https://raw.githubusercontent.com/QuaReack/Order-Of-The-Nose/main/OrderOfTheNose.user.js
@@ -11,7 +12,6 @@
 // @match        https://*.torn.com/page.php*
 // @run-at       document-end
 // @connect      aafnnnutzytzdpxyaftp.supabase.co
-// @connect      api.torn.com
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_deleteValue
@@ -25,14 +25,14 @@
   const BASE='https://aafnnnutzytzdpxyaftp.supabase.co';
   const PUBLIC='sb_publishable_LCU6xhEg_-38AWfoemUf-w_4NXZgmjg';
   const STORE='nose-auto-v112', DISPLAY='nose-display-v122';
-  const MOBILE=typeof PDA_storage!=='undefined' && typeof PDA_httpGet==='function' && typeof PDA_httpPost==='function';
+  const MOBILE=typeof PDA_storage!=='undefined' && typeof PDA_httpPost==='function';
   const DESKTOP=!MOBILE && typeof GM_getValue==='function' && typeof GM_setValue==='function' && typeof GM_deleteValue==='function' && typeof GM_xmlhttpRequest==='function';
   const storage=MOBILE?PDA_storage:DESKTOP?{get:(k,d)=>GM_getValue(k,d),set:(k,v)=>v===null?GM_deleteValue(k):GM_setValue(k,v)}:null;
   let key=MOBILE?'###PDA-APIKEY###':'', fp=null, record=null, session=null;
-  let snapshot=null, received=0, busy=false, ready=false, pending=null, nextPoll=0, retryAuth=0, ranking=null, rankAt=0, tab=null, problem='';
+  let snapshot=null, received=0, busy=false, ready=false, pending=null, nextPoll=0, retryAuth=0, ranking=null, rankAt=0, problem='';
   let targetData=null, targetAt=0, targetNext=0, targetBeat=0, targetProblem='', targetRenderKey='';
   let display={mode:'icon',opacity:70,height:35,side:'right',sort:'strong'};
-  const POLICY='nose-policy-v130-7';let policyApproval=null;
+  const POLICY='nose-policy-v132', AUTH_GUARD='nose-auth-guard-v132:';let policyApproval=null;
   const policyOK=()=>!!fp&&policyApproval?.fingerprint===fp&&policyApproval?.playerId===record?.playerId;
   const host=document.createElement('div');host.id='nose-49903-v11';document.body.append(host);
   const sh=host.attachShadow({mode:'closed'});
@@ -42,10 +42,10 @@
   #panel{width:min(320px,calc(100vw - 16px));max-height:65vh;max-height:65dvh}#targetPanel{padding:5px;gap:5px;min-width:0}#targetList{gap:4px}#targetList .targetcard{padding:6px;gap:3px}#targetList .targethead{align-items:center}#targetList .targetname{color:#e6e8eb;text-decoration:underline;text-underline-offset:2px;font-size:13px;min-height:28px;display:flex;align-items:center}#targetList .estimate{font-size:13px}#targetList .targetmeta{display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:11px;color:#aeb6c2}#targetList .targetage{margin-left:auto}#targetList .status-okay{color:#72d99c}#targetList .status-travel{color:#78aeff}#targetList .status-hospital{color:#ff8989}#targetList .status-jail{color:#f4b65c}#targetList .status-other{color:#b6bbc5}#targetList .targetactions{display:flex;gap:5px;align-items:center;justify-content:space-between;flex-wrap:wrap}#targetList .targetactions button,#targetList .targetactions a{width:auto;min-height:36px;flex:0 0 auto;font-size:11px;padding:5px 9px}#targetList .targetactions .owner{flex:1;min-width:60px;font-size:11px;overflow-wrap:anywhere}.navbtn{display:inline-flex;align-items:center;justify-content:center;border:1px solid #65552a;border-radius:7px;background:#d4af37;color:#16191e;font-weight:800;text-decoration:none;min-height:44px;padding:6px}.targettools{display:flex;align-items:center;gap:5px}.targettools strong{flex:1}.targettools button{min-width:36px;min-height:36px;padding:3px 7px;font-size:16px}.targettools select{width:auto;max-width:120px;min-height:36px;font-size:11px;padding:3px}#targetSearch{min-height:36px}#policyTable{width:100%;border-collapse:collapse;font-size:10px;color:#c5cbd5}#policyTable th,#policyTable td{border:1px solid #424854;text-align:left;vertical-align:top;padding:4px;overflow-wrap:anywhere}#policyTable th{width:29%;color:#d4af37}#bar{max-width:calc(100vw - 16px)}
   </style><button id="bar" class="icon" aria-expanded="false" type="button"><span>🛡</span><span class="words" id="barWords" hidden></span></button>
   <section id="panel" hidden><strong class="title">ORDER OF THE NOSE</strong><div id="msg" role="status" class="bad"></div>
-  <details id="policy" open><summary>API data policy</summary><table id="policyTable"><tbody><tr><th>Data Storage</th><td>Persistent in project database until removed by operator: war history, enemy roster and estimates. Session hashes expire after 30 min; watcher, HELP and claim records are temporary; display settings and session token are local. Expired records may remain until cleanup.</td></tr><tr><th>Data Sharing</th><td>Verified faction 49903 members see coordination and war data; project administrators can access stored data. Server uses Torn and FFScouter; member keys are not sent to FFScouter.</td></tr><tr><th>Purpose of Use</th><td>Faction coordination, ranked-war tracking and manual navigation; no automated gameplay.</td></tr><tr><th>Key Storage &amp; Sharing</th><td>Member key in PDA or private desktop userscript storage (not encrypted vault); sent over HTTPS to Torn and nose-auth for verification/renewal. Backend is designed not to retain raw member keys. Operator war and FFScouter keys are stored as server secrets.</td></tr><tr><th>Key Access Level</th><td>Members: dedicated Public Only. Operator: faction-authorised Limited for war data; registered Custom key for FFScouter (subject to its own data policy).</td></tr></tbody></table><small>Disconnect stops this script and requests session revocation. Contact the project operator for retained data removal. <a href="https://www.torn.com/api.html" style="color:#a8c9ff">Torn API terms</a> · <a href="https://ffscouter.com/" style="color:#a8c9ff">FFScouter</a></small></details><div id="policyGate" class="stack" hidden><strong class="title">Updated data policy</strong><small>Review the policy above before continuing.</small><button id="approvePolicy" class="gold" type="button">Accept data policy</button></div><div id="login" class="stack"><input id="desktopKey" type="password" autocomplete="off" maxlength="16" placeholder="Dedicated Public Only API key" hidden><div class="muted">On PDA, assign a dedicated Public Only key in script settings. The key is checked with Torn before being sent to our Supabase authentication function. Supabase stores your player identity, hashed session, watcher status and timestamps. Verified faction members see watcher names, war hits, manually requested HELP links and target claims. Claims share your player name with faction members and are maintained while this script is active. Desktop remembers your key in private script storage (not an encrypted vault). Sessions last 30 minutes and renew while active.</div><label class="muted"><input type="checkbox" id="consent"> I accept the API data policy and approve authentication, automatic renewal and faction coordination.</label><button id="connect" class="gold" type="button">Connect with Torn</button></div>
+  <details id="policy" open><summary>API data policy</summary><table id="policyTable"><tbody><tr><th>Data Storage</th><td>Persistent in project database until removed by operator: war history, enemy roster, estimates and SHA-256 key fingerprints with API protection status. Session hashes expire after 30 min; watcher, HELP and claim records are temporary; display settings, session token and key-specific retry restrictions are local. Expired records may remain until cleanup.</td></tr><tr><th>Data Sharing</th><td>Verified faction 49903 members see coordination and war data; project administrators can access stored data. Server hosting and database: Supabase. Server uses Torn and FFScouter; member keys are not sent to FFScouter.</td></tr><tr><th>Purpose of Use</th><td>Faction coordination, competitive ranked-war tracking and manual navigation; no automated gameplay.</td></tr><tr><th>Key Storage &amp; Sharing</th><td>Member key in PDA or private desktop userscript storage (not encrypted vault); sent over HTTPS to Supabase nose-auth, which verifies it via the official Torn API. Backend retains key fingerprints for abuse prevention, not raw member keys by design. Operator war and FFScouter keys are stored as server secrets.</td></tr><tr><th>Key Access Level</th><td>Members: dedicated Public Only. Operator: faction-authorised Limited for war data; registered Custom key for FFScouter (subject to its own data policy).</td></tr></tbody></table><small>Disconnect stops this script and requests session revocation. Contact the project operator for retained data removal. <a href="https://www.torn.com/api.html" style="color:#a8c9ff">Torn API terms</a> · <a href="https://ffscouter.com/" style="color:#a8c9ff">FFScouter</a></small></details><div id="policyGate" class="stack" hidden><strong class="title">Updated data policy</strong><small>Review the policy above before continuing.</small><button id="approvePolicy" class="gold" type="button">Accept data policy</button></div><div id="login" class="stack"><input id="desktopKey" type="password" autocomplete="off" maxlength="16" placeholder="Dedicated Public Only API key" hidden><div class="muted">On PDA, assign a dedicated Public Only key in script settings. The key is sent to our Supabase authentication function, which verifies it with Torn. Rejected keys are suspended; API limits and temporary errors trigger cooldowns. Supabase stores your player identity, hashed session, watcher status and timestamps. Verified faction members see watcher names, war hits, manually requested HELP links and target claims. Claims share your player name with faction members and are maintained while this script is active. Desktop remembers your key in private script storage (not an encrypted vault). Sessions last 30 minutes and renew while active.</div><label class="muted"><input type="checkbox" id="consent"> I accept the API data policy and approve authentication, automatic renewal and faction coordination.</label><button id="connect" class="gold" type="button">Connect with Torn</button></div>
   <div id="dash" class="stack" hidden><div id="identity" class="muted"></div><div id="watchers" class="stack"></div><button class="gold" id="watch" type="button">Start watching</button><div class="muted" id="sync"></div>
   <div class="row three"><button id="hits" type="button">⚔ HITS<span id="hitCount" class="count">—</span><small>Your hits</small></button><button class="red" id="help" type="button">⚠ HELP</button><button id="targets" type="button">TARGETS<span class="count" id="targetCount">—</span><small>Your claims</small></button></div><div id="helpList" class="stack"></div><div id="hitPanel" class="stack item" hidden><div id="warInfo" class="muted"></div><strong>Faction leaderboard</strong><div id="rankList" class="stack"></div></div><div id="targetPanel" class="stack item" hidden><div class="targettools"><strong class="title">WAR TARGETS</strong><select id="targetSort" aria-label="Sort estimates"><option value="strong">Strongest ↓</option><option value="weak">Weakest ↓</option></select><button id="targetSearchToggle" type="button" hidden aria-label="Toggle search" title="Search">⌕</button><button id="targetReload" type="button" aria-label="Refresh targets" title="Refresh">↻</button></div><div id="targetSummary" class="muted"></div><div id="targetMessage" class="bad" role="status"></div><input type="search" id="targetSearch" placeholder="Search name or ID" aria-label="Search war targets" hidden><button id="releaseAll" class="red" type="button" hidden>Release all</button><div id="targetList"></div><small>FFScouter estimates · Claims expire after 90s without heartbeat.</small></div></div>
-  <details id="settings"><summary>⚙ Settings</summary><div class="stack"><button id="refresh" type="button">Refresh</button><label class="muted">Minimised style<select id="mode"><option value="icon">Small shield icon</option><option value="bar">Original bar</option></select></label><label class="muted">Idle opacity: <span id="opacityLabel"></span><input id="opacity" type="range" min="30" max="100" step="5"></label><label class="muted">Vertical position: <span id="heightLabel"></span><input id="height" type="range" min="0" max="100" step="5" aria-label="Vertical position, lower to higher"></label><label class="muted">Screen side<select id="side"><option value="right">Right</option><option value="left">Left</option></select></label><button id="resetPosition" type="button">Reset position</button><button id="logout" type="button">Disconnect &amp; disable auto-login</button></div></details><div id="footer" class="foot"><span>V1.3.1</span><span>created by QuaReack</span></div></section>`;
+  <details id="settings"><summary>⚙ Settings</summary><div class="stack"><button id="refresh" type="button">Refresh</button><label class="muted">Minimised style<select id="mode"><option value="icon">Small shield icon</option><option value="bar">Original bar</option></select></label><label class="muted">Idle opacity: <span id="opacityLabel"></span><input id="opacity" type="range" min="30" max="100" step="5"></label><label class="muted">Vertical position: <span id="heightLabel"></span><input id="height" type="range" min="0" max="100" step="5" aria-label="Vertical position, lower to higher"></label><label class="muted">Screen side<select id="side"><option value="right">Right</option><option value="left">Left</option></select></label><button id="resetPosition" type="button">Reset position</button><button id="logout" type="button">Disconnect &amp; disable auto-login</button></div></details><div id="footer" class="foot"><span>V1.3.2</span><span>created by QuaReack</span></div></section>`;
   const $=s=>sh.querySelector(s);
   const mono=()=>performance.now();
   const keyOK=()=>/^[a-zA-Z0-9]{16}$/.test(key);
@@ -53,27 +53,73 @@
   const approved=r=>!!fp&&r?.consent===true&&r.fingerprint===fp&&Number.isSafeInteger(r.playerId)&&r.playerId>0;
   const same=(a,b)=>a?.consent===b?.consent&&a?.fingerprint===b?.fingerprint&&a?.playerId===b?.playerId&&a?.session?.token===b?.session?.token&&a?.desktopKey===b?.desktopKey;
   async function fingerprint(k){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(k))),b=>b.toString(16).padStart(2,'0')).join('');}
-  async function active(){if(document.hidden||!allowed())return false;if(MOBILE){try{const t=await window.flutter_inappwebview.callHandler('PDA_getTabState');if(typeof t?.isActiveTab==='boolean'&&typeof t?.isWebViewVisible==='boolean')tab=t;}catch{}if(tab)return tab.isActiveTab&&tab.isWebViewVisible;}return document.hasFocus();}
+  async function active(){if(document.hidden||!allowed())return false;if(MOBILE){try{const t=await window.flutter_inappwebview.callHandler('PDA_getTabState');return t?.isActiveTab===true&&t?.isWebViewVisible===true&&!document.hidden&&allowed();}catch{return false;}}return document.hasFocus();}
   function error(message,code=0){return Object.assign(new Error(message),{code});}
-  async function http(method,url,headers,data){let r;if(MOBILE)r=method==='GET'?await PDA_httpGet(url,headers):await PDA_httpPost(url,headers,data);else r=await new Promise((resolve,reject)=>GM_xmlhttpRequest({method,url,headers,data,anonymous:true,timeout:20000,onload:resolve,onerror:()=>reject(error('Network error')),ontimeout:()=>reject(error('Network timeout')),onabort:()=>reject(error('Request aborted'))}));let d;try{d=typeof r.responseText==='string'?JSON.parse(r.responseText):r.responseText;}catch{throw error('Invalid server response');}return {code:Number(r.status),d};}
+  async function http(method,url,headers,data){let r;if(method!=='POST'||!url.startsWith(BASE+'/'))throw error('Unsupported network request');if(MOBILE)r=await PDA_httpPost(url,headers,data);else r=await new Promise((resolve,reject)=>GM_xmlhttpRequest({method,url,headers,data,anonymous:true,timeout:20000,onload:resolve,onerror:()=>reject(error('Network error')),ontimeout:()=>reject(error('Network timeout')),onabort:()=>reject(error('Request aborted'))}));let d;try{d=typeof r.responseText==='string'?JSON.parse(r.responseText):r.responseText;}catch{throw error('Invalid server response');}return {code:Number(r.status),d};}
   const post=(path,body)=>http('POST',BASE+path,{apikey:PUBLIC,'Content-Type':'application/json',Accept:'application/json'},JSON.stringify(body));
   function checked(r){if(r.code!==200||r.d?.success!==true)throw error(r.code===429?'Rate limited; retry shortly.':r.code===401?'Session expired or replaced.':r.code===409?'HELP cooldown; retry after 15 seconds.':r.code===403?'Faction or key rejected.':'Request failed: HTTP '+r.code,r.code);return r.d;}
-  async function adopt(r){if(DESKTOP){key=typeof r?.desktopKey==='string'?r.desktopKey:'';fp=keyOK()?await fingerprint(key):null;}const next=approved(r)&&valid(r.session)?r.session:null;if(session?.token!==next?.token){snapshot=null;ranking=null;rankAt=0;nextPoll=0;clearTargets();}record=r;session=next;}
-  async function read(){const r=await storage.get(STORE,null);if(!same(r,record)){policyApproval=await storage.get(POLICY,null);await adopt(r);}}
+  // Retry restrictions are keyed by a SHA-256 fingerprint, never the raw key.
+  async function readGuard(hash=fp){
+    if(!hash)return {blocked:false,manual:false,until:0,failures:0};
+    const g=await storage.get(AUTH_GUARD+hash,null);
+    if(g==null)return {blocked:false,manual:false,until:0,failures:0};
+    if(typeof g!=='object'||typeof g.blocked!=='boolean'||typeof g.manual!=='boolean'||!Number.isFinite(g.until)||g.until<0||!Number.isInteger(g.failures)||g.failures<0||g.failures>20)throw error('Authentication retry storage invalid. Contact the project operator.');
+    return g;
+  }
+  async function writeGuard(hash,g){if(!hash)throw error('Missing key fingerprint.');await storage.set(AUTH_GUARD+hash,g);}
+  function guardMessage(g){
+    if(g.blocked)return 'API key suspended. Configure a new dedicated Public Only key or contact the project operator.';
+    if(g.until>Date.now())return 'Authentication paused. Retry in '+Math.ceil((g.until-Date.now())/1000)+'s.';
+    if(g.manual)return 'Automatic authentication disabled. Reconnect manually after checking your key and faction membership.';
+    return '';
+  }
+  function invalidateLocal(){session=null;snapshot=null;ranking=null;rankAt=0;pending=null;clearTargets();}
+  async function adopt(r){if(DESKTOP){key=typeof r?.desktopKey==='string'?r.desktopKey:'';fp=keyOK()?await fingerprint(key):null;}const next=approved(r)&&valid(r.session)?r.session:null;if(session?.token!==next?.token){snapshot=null;ranking=null;rankAt=0;nextPoll=0;clearTargets();}record=r;session=next;const g=await readGuard();if(g.blocked||g.manual)invalidateLocal();}
+  async function read(){const r=await storage.get(STORE,null);if(!same(r,record)){policyApproval=await storage.get(POLICY,null);await adopt(r);}const g=await readGuard();if(g.blocked||g.manual)invalidateLocal();}
   async function save(r,expected){if(!same(await storage.get(STORE,null),expected))throw error('Session changed in another tab.');await storage.set(STORE,r);await adopt(r);}
   async function auth(explicit=false,renew=false){
     if(!explicit&&!policyOK())throw error('Accept the updated data policy first.');
-    if(!await active())throw error('Open the active tab.');if(!keyOK())throw error('Configure a dedicated Public Only key.');
-    const expected=record, old=session;retryAuth=Date.now()+60000;
-    const r=await http('GET','https://api.torn.com/v2/key/info',{Authorization:'ApiKey '+key,Accept:'application/json'});
-    if(r.code!==200||r.d?.error)throw error('Torn key verification failed.');
-    if(r.d?.info?.access?.type!=='Public Only')throw error('Only a dedicated Public Only key is accepted.');
-    const id=Number(r.d.info?.user?.id);if(!Number.isSafeInteger(id)||id<=0||(!explicit&&(!approved(expected)||expected.playerId!==id)))throw error('Identity changed; disconnect and approve again.');
+    if(!await active())throw error('Open the active tab.');
+    if(!keyOK()||!fp)throw error('Configure a dedicated Public Only key.');
+    const expected=record, old=session, hash=fp, authKey=key;
+    if(!explicit&&!approved(expected))throw error('Identity changed; disconnect and approve again.');
+    if(renew&&!valid(old))throw error('Session expired.',401);
+    const prior=await readGuard(hash);
+    if(prior.blocked||prior.until>Date.now()||prior.manual&&!explicit)throw error(guardMessage(prior));
     if(!await active()||!same(await storage.get(STORE,null),expected))throw error('Tab or session changed.');
-    const body={action:renew?'renew':'login',apiKey:key};if(renew)body.session=old.token;
-    const d=checked(await post('/functions/v1/nose-auth',body));const s={token:d.session,player:d.player,expires:Date.parse(d.expiresAt)};
-    if(!valid(s)||s.player.id!==id||(renew&&d.renewed!==true))throw error('Invalid authentication response.');
-    try{await save({fingerprint:fp,consent:true,playerId:id,session:s,...(DESKTOP?{desktopKey:key}:{})},expected);}catch(e){try{await post('/functions/v1/nose-auth',{action:'logout',session:s.token});}catch{}throw e;}
+    // Persist an attempt cooldown BEFORE sending; failed writes prevent requests.
+    const attempt={blocked:false,manual:prior.manual,until:Date.now()+60000,failures:prior.failures};
+    await writeGuard(hash,attempt);retryAuth=attempt.until;
+    if(!await active())throw error('Open the active tab.');
+    const body={action:renew?'renew':'login',apiKey:authKey};if(renew)body.session=old.token;
+    let r;
+    try{r=await post('/functions/v1/nose-auth',body);}catch{
+      const failures=Math.min(20,prior.failures+1),until=Date.now()+Math.min(3600,60*2**Math.min(failures-1,6))*1000;
+      await writeGuard(hash,{...attempt,failures,until});retryAuth=until;throw error('Authentication unavailable; retry paused.');
+    }
+    if(r.code!==200||r.d?.success!==true){
+      const code=r.d?.code;
+      const blocked=code==='key_blocked'||code==='key_format';
+      const manual=prior.manual||blocked||code==='not_member'||code==='identity_mismatch'||r.code===403||r.code===400;
+      const failures=Math.min(20,prior.failures+1);
+      const supplied=Number(r.d?.retry_after_seconds);
+      const delay=Math.max(code==='not_member'?3600:60,Number.isFinite(supplied)&&supplied>0?Math.min(86400,Math.ceil(supplied)):0,Math.min(3600,60*2**Math.min(failures-1,6)));
+      const g={blocked,manual,until:Date.now()+delay*1000,failures};
+      if(manual)invalidateLocal();
+      await writeGuard(hash,g);retryAuth=g.until;
+      throw error(guardMessage(g),r.code===401?401:r.code);
+    }
+    const d=r.d,s={token:d.session,player:d.player,expires:Date.parse(d.expiresAt)};
+    if(!valid(s)||(!explicit&&s.player.id!==expected?.playerId)||(renew&&(d.renewed!==true||s.player.id!==old.player.id))){
+      if(valid(s))try{await post('/functions/v1/nose-auth',{action:'logout',session:s.token});}catch{}
+      await writeGuard(hash,{...attempt,manual:true});invalidateLocal();throw error('Invalid authentication response. Reconnect manually.');
+    }
+    try{
+      // Do not silently adopt an identity that changed while authentication was pending.
+      if(fp!==hash||!await active())throw error('Tab or key changed; reconnect.');
+      await writeGuard(hash,{blocked:false,manual:false,until:0,failures:0});retryAuth=0;
+      await save({fingerprint:hash,consent:true,playerId:s.player.id,session:s,...(DESKTOP?{desktopKey:authKey}:{})},expected);
+    }catch(e){try{await post('/functions/v1/nose-auth',{action:'logout',session:s.token});}catch{}throw e;}
   }
   async function rpc(action='list',target=null){if(!valid(session))throw error('Session expired.',401);const d=checked(await post('/rest/v1/rpc/nose_sync_v130',{p_session:session.token,p_action:action,p_target:target}));if(d.transport!=='database_rpc'||!Array.isArray(d.watchers)||!Array.isArray(d.help)||typeof d.war?.phase!=='string'||!Number.isFinite(Date.parse(d.server_time)))throw error('Invalid database response.');snapshot=d;received=mono();nextPoll=received+5000;}
   const age=()=>mono()-received;
@@ -247,11 +293,21 @@
     const bar=$('#bar'), panel=$('#panel'), icon=display.mode==='icon'&&!alert&&panel.hidden;bar.className=(icon?'icon ':'')+(alert?'alert':own?'watching':'');bar.style.opacity=panel.hidden&&!own&&!alert?String(display.opacity/100):'1';$('#barWords').hidden=icon;$('#barWords').textContent=alert?(incoming?incoming.name+' needs HELP':'Your HELP request'):signed?(f?(w.length?w.length+' watching':'No confirmed watchers'):'Status unconfirmed'):'Connect with Torn';bar.setAttribute('aria-label','Order Of The Nose. '+$('#barWords').textContent);
     positionOverlay();renderTargets();
   }
-  async function refreshRank(){if(!valid(session)||$('#panel').hidden||$('#hitPanel').hidden||!fresh()||!['live','finished'].includes(snapshot.war.phase))return;rankAt=mono();try{const d=checked(await post('/functions/v1/nose-ops',{action:'leaderboard',session:session.token}));if(!Array.isArray(d.leaderboard)||d.leaderboard.length>1000)throw error('Invalid leaderboard');ranking={...d,leaderboard:d.leaderboard.filter(x=>typeof x.name==='string'&&Number.isSafeInteger(Number(x.rank))&&Number.isSafeInteger(Number(x.hits)))};}catch{ranking=null;}}
-  async function run(fn){if(busy)return;busy=true;render();try{await fn();problem='';}catch(e){problem=e?.message&&e?.code!==undefined?e.message:'Connection or storage error.';if(e?.code===401){snapshot=null;ranking=null;session=null;clearTargets();retryAuth=0;}if(e?.code===429)nextPoll=mono()+5000;else nextPoll=mono()+5000;}finally{busy=false;render();if(pending)void drain();}}
+  async function refreshRank(){if(!await active()||!policyOK()||!valid(session)||$('#panel').hidden||$('#hitPanel').hidden||!fresh()||!['live','finished'].includes(snapshot.war.phase))return;rankAt=mono();try{const d=checked(await post('/functions/v1/nose-ops',{action:'leaderboard',session:session.token}));if(!Array.isArray(d.leaderboard)||d.leaderboard.length>1000)throw error('Invalid leaderboard');ranking={...d,leaderboard:d.leaderboard.filter(x=>typeof x.name==='string'&&Number.isSafeInteger(Number(x.rank))&&Number.isSafeInteger(Number(x.hits)))};}catch{ranking=null;}}
+  async function run(fn){if(busy)return;busy=true;render();try{await fn();problem='';}catch(e){problem=e?.message&&e?.code!==undefined?e.message:'Connection or storage error.';if(e?.code===401){snapshot=null;ranking=null;session=null;clearTargets();retryAuth=Math.max(retryAuth,Date.now()+60000);}if(e?.code===429)nextPoll=mono()+5000;else nextPoll=mono()+5000;}finally{busy=false;render();if(pending)void drain();}}
   function queue(action,t=null){if(!policyOK()||!fresh()||pending)return;pending={action,target:t,id:session.player.id};render();void drain();}
-  async function drain(){if(busy||!pending)return;const cmd=pending;await run(async()=>{try{await read();if(!await active()||!valid(session)||cmd.id!==session.player.id)throw error('Session or tab changed. Try again.');if(cmd.action.startsWith('target_')){await executeTarget(cmd);return;}if(cmd.action==='help_request'&&target()!==cmd.target)throw error('Attack page changed.');await rpc(cmd.action,cmd.target);if(cmd.action==='start'&&!myWatcher()||cmd.action==='stop'&&myWatcher()||cmd.action==='help_request'&&Number(myHelp()?.target)!==cmd.target||cmd.action==='help_cancel'&&myHelp())throw error('Server did not confirm the action.');}catch(e){if(cmd.action.startsWith('target_')){targetProblem=e.code!==undefined?e.message:'Target request failed.';targetData=null;targetNext=mono()+3100;targetRenderKey='';nextPoll=Math.min(nextPoll,mono()+3100);if(e.code===401)throw e;}else{snapshot=null;throw e;}}finally{pending=null;}});}
-  async function tick(){host.hidden=!allowed();render();if(!ready||busy||pending||!allowed()||document.hidden||mono()<nextPoll)return;nextPoll=mono()+5000;await run(async()=>{if(!await active())return;await read();if(!approved(record)||!policyOK())return;if(!valid(session)){if(Date.now()>=retryAuth)await auth();else return;}if(session.expires-Date.now()<=300000&&Date.now()>=retryAuth)await auth(false,true);const w=myWatcher();await rpc(w&&serverNow()-Date.parse(w.last_seen_at)>=30000?'heartbeat':'list');await maintainTargets();if(mono()-rankAt>=30000||!rankAt)await refreshRank();});}
+  async function drain(){if(busy||!pending)return;const cmd=pending;await run(async()=>{try{await read();if(!await active()||!policyOK()||!valid(session)||cmd.id!==session.player.id)throw error('Session or tab changed. Try again.');if(cmd.action.startsWith('target_')){await executeTarget(cmd);return;}if(cmd.action==='help_request'&&target()!==cmd.target)throw error('Attack page changed.');await rpc(cmd.action,cmd.target);if(cmd.action==='start'&&!myWatcher()||cmd.action==='stop'&&myWatcher()||cmd.action==='help_request'&&Number(myHelp()?.target)!==cmd.target||cmd.action==='help_cancel'&&myHelp())throw error('Server did not confirm the action.');}catch(e){if(cmd.action.startsWith('target_')){targetProblem=e.code!==undefined?e.message:'Target request failed.';targetData=null;targetNext=mono()+3100;targetRenderKey='';nextPoll=Math.min(nextPoll,mono()+3100);if(e.code===401)throw e;}else{snapshot=null;throw e;}}finally{pending=null;}});}
+  async function tick(){host.hidden=!allowed();render();if(!ready||busy||pending||!allowed()||document.hidden||mono()<nextPoll)return;nextPoll=mono()+5000;await run(async()=>{
+    if(!await active())return;await read();const g=await readGuard();
+    if(!approved(record)||!policyOK()){if(guardMessage(g))throw error(guardMessage(g));return;}
+
+    if(g.blocked||g.manual){invalidateLocal();throw error(guardMessage(g));}
+    const due=Math.max(g.until,retryAuth)<=Date.now();
+    if(!valid(session)){if(!due)throw error(guardMessage({...g,until:Math.max(g.until,retryAuth)}));await auth();}
+    else if(session.expires-Date.now()<=300000&&due)await auth(false,true);
+    if(!await active())return;
+    const w=myWatcher();await rpc(w&&serverNow()-Date.parse(w.last_seen_at)>=30000?'heartbeat':'list');await maintainTargets();if(mono()-rankAt>=30000||!rankAt)await refreshRank();
+  });}
   $('#bar').addEventListener('click',()=>{const p=$('#panel');p.hidden=!p.hidden;if(!p.hidden&&targetOpen()&&!targetFresh())nextPoll=0;$('#bar').setAttribute('aria-expanded',String(!p.hidden));render();});
   $('#connect').addEventListener('click',()=>{if(!$('#consent').checked){problem='Tick the consent checkbox first.';render();return;}void run(async()=>{await read();if(DESKTOP){key=$('#desktopKey').value.trim();if(!keyOK())throw error('Enter a dedicated Public Only key.');fp=await fingerprint(key);}await auth(true);policyApproval={fingerprint:fp,playerId:record.playerId};await storage.set(POLICY,policyApproval);$('#desktopKey').value='';await rpc();});});
   $('#watch').addEventListener('click',()=>queue(myWatcher()?'stop':'start'));
@@ -264,7 +320,7 @@
   $('#approvePolicy').addEventListener('click',()=>void run(async()=>{await read();if(!approved(record))throw error('Connect with Torn first.');policyApproval={fingerprint:fp,playerId:record.playerId};await storage.set(POLICY,policyApproval);nextPoll=0;}));
   $('#targetReload').addEventListener('click',()=>{if(busy||pending)return;targetNext=Math.min(targetNext,Math.max(mono(),targetAt+3100));nextPoll=0;void tick();});
   $('#releaseAll').addEventListener('click',()=>queueTarget('release_all'));
-  $('#refresh').addEventListener('click',()=>{if(!busy)void run(async()=>{await read();if(await active())await rpc();});});
+  $('#refresh').addEventListener('click',()=>{if(!busy)void run(async()=>{await read();if(await active()&&policyOK()&&valid(session))await rpc();});});
   $('#logout').addEventListener('click',()=>void run(async()=>{await read();const old=session,expected=record;await save(null,expected);policyApproval=null;await storage.set(POLICY,null);$('#consent').checked=false;if(valid(old)){const r=await post('/functions/v1/nose-auth',{action:'logout',session:old.token});if(r.code!==200||r.d?.success!==true)throw error('Local logout complete; server revocation unconfirmed.');}}));
   let displayWrites=Promise.resolve();function saveDisplay(){const d={...display};displayWrites=displayWrites.catch(()=>{}).then(()=>storage.set(DISPLAY,d)).catch(()=>{problem='Display setting could not be saved.';render();});}
   function controls(){$('#targetSort').value=display.sort;$('#mode').value=display.mode;$('#opacity').value=String(display.opacity);$('#opacityLabel').textContent=display.opacity+'%';$('#height').value=String(display.height);$('#heightLabel').textContent=display.height+'%';$('#side').value=display.side;render();}
