@@ -48,8 +48,6 @@ The script does not automate attacks, item usage or any other gameplay actions.
 
 All automatic processes are limited to API data retrieval, authentication, information synchronisation and database maintenance.
 
-Official Torn staff compliance review is pending.
-
 ## Support
 
 For feedback, suggestions or bug reports, contact QuaReack.
